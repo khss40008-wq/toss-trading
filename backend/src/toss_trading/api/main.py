@@ -1,0 +1,54 @@
+"""Internal API application factory."""
+
+from contextlib import asynccontextmanager
+from uuid import uuid4
+
+from fastapi import APIRouter, FastAPI, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from sqlalchemy import create_engine, select, text
+from sqlalchemy.exc import SQLAlchemyError
+
+from toss_trading.adapters.persistence.models import admin_user
+from toss_trading.api.auth import install_auth_routes
+from toss_trading.application.settings import Settings, load_settings
+
+
+def create_app(settings: Settings | None = None) -> FastAPI:
+    settings = settings or load_settings()
+    engine = create_engine(settings.database_url, pool_pre_ping=True)
+
+    @asynccontextmanager
+    async def lifespan(_: FastAPI):
+        try:
+            yield
+        finally:
+            engine.dispose()
+
+    app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+
+    @app.exception_handler(RequestValidationError)
+    async def validation_error(_: Request, __: RequestValidationError) -> JSONResponse:
+        return JSONResponse(status_code=422, content={
+            "code": "INVALID_REQUEST", "message": "Invalid request",
+            "request_id": uuid4().hex, "details": {},
+        })
+
+    @app.get("/health/live")
+    def health_live() -> dict[str, str]:
+        return {"status": "live"}
+
+    @app.get("/health/ready")
+    def health_ready() -> dict[str, str]:
+        try:
+            with engine.connect() as conn:
+                conn.execute(text("SELECT 1"))
+                conn.execute(select(admin_user.c.id).limit(1))
+        except SQLAlchemyError:
+            raise HTTPException(status_code=503, detail="unavailable") from None
+        return {"status": "ready"}
+
+    router = APIRouter(prefix="/api/v1")
+    app.state.auth_guard = install_auth_routes(router, engine, settings)
+    app.include_router(router)
+    return app

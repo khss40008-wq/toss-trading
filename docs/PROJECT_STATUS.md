@@ -4,13 +4,22 @@
 
 ## 현재 단계
 
-4단계(내부 로드맵 1B) 설계 이후 A1 패키지·테스트 뼈대와 B1 PostgreSQL 스키마·원장 제약을 구현했다. 다음 작업은 A2 설정·관리자 인증 경계다. MVP/V1/V2/V3는 제품 출시 범위이고, [로드맵](ROADMAP.md)의 0~6은 개발 작업 단계다. 국내 일봉 우선 Mock MVP 범위를 유지한다.
+4단계(내부 로드맵 1B) 설계 이후 A1 패키지, B1 PostgreSQL 스키마, A2 설정·관리자 인증 경계를 구현했다. 다음 작업은 B2 합성 공급자·품질 게이트다. 국내 일봉 우선 Mock MVP 범위를 유지한다.
 
 ## 이어받기 체크포인트
 
+- 기록 시각: 2026-12-10 (Asia/Seoul), A2 완료 검증 후.
+- 현재 목표·범위: 국내 일봉 Mock MVP. 마지막 완료 작업 ID **A2**, 다음 작업 ID **B2**. 실제 증권 API 인증·주문은 수행하지 않는다.
+- 완료 변경: `backend/pyproject.toml`·`uv.lock` Argon2id 의존성, `application/settings.py`·`audit.py`, `admin.py` 로컬 일회 초기화 CLI, `api/auth.py`·`main.py` 관리자 세션/CSRF/Origin/로그인 제한/health, A2 단위·통합 테스트, 공통 PostgreSQL 시험 fixture. A1 커밋 `fe63e04`, B1 커밋 `6fc0846`; A2 변경은 이 체크포인트와 함께 로컬 커밋한다.
+- 실제 검증: A2 테스트 RED(모듈 없음), 독립 보안 리뷰 지적 가드·동시 제한·감사 이벤트 RED 후 수정. Windows `uv run --project backend --locked pytest backend/tests -q` 22/22, Linux Docker 동일 시험 22/22 통과. 1개 FastAPI 테스트 의존성 폐기 경고는 남아 있으나 실패는 없다. PostgreSQL 18.7 통합 DB와 격리 스키마를 사용했다. 관리자는 테스트에서 무작위 가짜 비밀번호만 사용했고 토스 API 호출은 0건이다.
+- 진행 중인 작업: A2 기록·로컬 커밋. 바로 다음 행동: B2 고정 시드·정규화 해시·결측/중복/역순·권리 게이트·네트워크 차단 실패 테스트부터 작성한다. `I-025` 체결 합계와 `filled_quantity` 일치는 E1 단일 트랜잭션·재생 검산에서 반드시 확인한다.
+- 차단·미결정: `.codex` ACL로 위험 스킬 공식 비활성화 미적용(실행 금지). `tossinvest-skill`은 확인한 프로젝트·사용자 스킬 경로에서 제거된 상태이며 실행하지 않았다. A2 로그인 제한은 단일 API 프로세스 메모리 기준으로 구현했으므로 다중 프로세스 배포 전 공유 제한이 필요하다. N100 Argon2 비용 실측은 실제 장비에서 I1 전에 수행한다.
+
+### 이전 체크포인트 (B1)
+
 - 기록 시각: 2026-12-10 (Asia/Seoul), B1 완료 검증 후.
 - 현재 목표·범위: 국내 일봉 Mock MVP. 마지막 완료 작업 ID는 **B1**, 다음 작업 ID는 **A2**. 실제 증권 API 인증·시세·주문은 금지한다.
-- 완료 변경: 초기 설계·A1 산출물 로컬 커밋 `fe63e04`; B1의 23개 SQLAlchemy Core 테이블, 정적 Alembic 초기 마이그레이션, 복합 FK·유일/검사 제약, 원장·체결 불변 트리거, 누적 체결량 검사, PostgreSQL 통합 테스트, Linux Dockerfile 마이그레이션 포함. B1 변경은 이 체크포인트와 함께 로컬 커밋한다.
+- 완료 변경: 초기 설계·A1 산출물 로컬 커밋 `fe63e04`; B1의 23개 SQLAlchemy Core 테이블, 정적 Alembic 초기 마이그레이션, 복합 FK·유일/검사 제약, 원장·체결 불변 트리거, 누적 체결량 검사, PostgreSQL 통합 테스트, Linux Dockerfile 마이그레이션 포함. B1 로컬 커밋 `6fc0846`.
 - 실제 검증: A1 `uv run --project backend --locked pytest backend/tests -q` 1/1, `npm.cmd run build` 성공. B1 테스트 RED(모델 없음) 확인, 독립 리뷰 결함 2건 RED 확인, 수정 후 Windows 전체 테스트 5/5 및 Linux Docker 전체 테스트 5/5 통과. 격리된 PostgreSQL 스키마마다 upgrade→제약 시험→downgrade와 Alembic 모델 차이 검사를 실행했다. PostgreSQL 18.7 컨테이너 healthy. Python 단독 명령은 Store 별칭이며 uv 관리 Python 3.13을 사용했다.
 - 진행 중인 작업: B1 상태 기록·로컬 커밋. 바로 다음 행동: A2 설정·인증 실패 테스트부터 작성하고 구현한다. 계좌 잠금·체결 합계와 `paper_order.filled_quantity` 재생 검산은 E1에서 단일 트랜잭션으로 검증한다.
 - 차단·미결정: `.codex` ACL로 위험 스킬 공식 비활성화 미적용(기존 실행 금지 정책 유지). 실 API 권리·비용·인증은 결정 전 사용하지 않는다. `infra/.env`는 로컬 비밀 파일로 Git 제외.

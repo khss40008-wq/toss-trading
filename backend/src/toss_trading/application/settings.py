@@ -1,0 +1,50 @@
+"""Fail-closed configuration for the synthetic-only application."""
+
+import os
+from dataclasses import dataclass
+from typing import Mapping
+from urllib.parse import urlsplit
+
+from sqlalchemy.engine import URL, make_url
+from sqlalchemy.exc import ArgumentError
+
+
+@dataclass(frozen=True)
+class Settings:
+    database_url: URL
+    allowed_origin: str
+    secure_cookies: bool = True
+
+    def __post_init__(self) -> None:
+        if self.database_url.drivername != "postgresql+psycopg" or not self.database_url.database:
+            raise ValueError("PostgreSQL psycopg database is required")
+        try:
+            origin = urlsplit(self.allowed_origin)
+            _ = origin.port
+        except ValueError:
+            raise ValueError("APP_ALLOWED_ORIGIN must be a single origin") from None
+        if (origin.scheme not in {"http", "https"} or not origin.hostname
+                or origin.username or origin.password or origin.path or origin.query
+                or origin.fragment or self.allowed_origin.endswith("/")):
+            raise ValueError("APP_ALLOWED_ORIGIN must be a single origin")
+        if not self.secure_cookies and (origin.scheme != "http" or origin.hostname not in {"localhost", "127.0.0.1", "::1"}):
+            raise ValueError("insecure cookies require a loopback origin")
+        if self.secure_cookies and origin.scheme != "https":
+            raise ValueError("secure cookies require HTTPS origin")
+
+
+def load_settings(environ: Mapping[str, str] | None = None) -> Settings:
+    values = os.environ if environ is None else environ
+    raw_database_url = values.get("APP_DATABASE_URL", "")
+    raw_origin = values.get("APP_ALLOWED_ORIGIN", "")
+    if not raw_database_url or not raw_origin:
+        raise ValueError("APP_DATABASE_URL and APP_ALLOWED_ORIGIN are required")
+    try:
+        database_url = make_url(raw_database_url)
+    except (ArgumentError, ValueError, TypeError):
+        raise ValueError("invalid application configuration") from None
+    raw_secure = values.get("APP_SECURE_COOKIES", "true").lower()
+    if raw_secure not in {"true", "false"}:
+        raise ValueError("APP_SECURE_COOKIES must be true or false")
+    secure = raw_secure == "true"
+    return Settings(database_url=database_url, allowed_origin=raw_origin, secure_cookies=secure)
