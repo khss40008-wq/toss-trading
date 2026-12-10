@@ -4,16 +4,16 @@
 
 ## 현재 단계
 
-4단계(내부 로드맵 1B) 설계 이후 A1 패키지, B1 PostgreSQL 스키마, A2 설정·관리자 인증 경계를 구현했다. 다음 작업은 B2 합성 공급자·품질 게이트다. 국내 일봉 우선 Mock MVP 범위를 유지한다.
+4단계(내부 로드맵 1B) 설계 이후 A1 패키지, B1 PostgreSQL 스키마, A2 관리자 인증, B2 합성 공급자·품질 게이트를 구현했다. 다음 작업은 C1 전략 인터페이스·버전이다. 국내 일봉 우선 Mock MVP 범위를 유지한다.
 
 ## 이어받기 체크포인트
 
-- 기록 시각: 2026-12-10 (Asia/Seoul), A2 완료 검증 후.
-- 현재 목표·범위: 국내 일봉 Mock MVP. 마지막 완료 작업 ID **A2**, 다음 작업 ID **B2**. 실제 증권 API 인증·주문은 수행하지 않는다.
-- 완료 변경: `backend/pyproject.toml`·`uv.lock` Argon2id 의존성, `application/settings.py`·`audit.py`, `admin.py` 로컬 일회 초기화 CLI, `api/auth.py`·`main.py` 관리자 세션/CSRF/Origin/로그인 제한/health, A2 단위·통합 테스트, 공통 PostgreSQL 시험 fixture. A1 커밋 `fe63e04`, B1 커밋 `6fc0846`; A2 변경은 이 체크포인트와 함께 로컬 커밋한다.
-- 실제 검증: A2 테스트 RED(모듈 없음), 독립 보안 리뷰 지적 가드·동시 제한·감사 이벤트 RED 후 수정. Windows `uv run --project backend --locked pytest backend/tests -q` 22/22, Linux Docker 동일 시험 22/22 통과. 1개 FastAPI 테스트 의존성 폐기 경고는 남아 있으나 실패는 없다. PostgreSQL 18.7 통합 DB와 격리 스키마를 사용했다. 관리자는 테스트에서 무작위 가짜 비밀번호만 사용했고 토스 API 호출은 0건이다.
-- 진행 중인 작업: A2 기록·로컬 커밋. 바로 다음 행동: B2 고정 시드·정규화 해시·결측/중복/역순·권리 게이트·네트워크 차단 실패 테스트부터 작성한다. `I-025` 체결 합계와 `filled_quantity` 일치는 E1 단일 트랜잭션·재생 검산에서 반드시 확인한다.
-- 차단·미결정: `.codex` ACL로 위험 스킬 공식 비활성화 미적용(실행 금지). `tossinvest-skill`은 확인한 프로젝트·사용자 스킬 경로에서 제거된 상태이며 실행하지 않았다. A2 로그인 제한은 단일 API 프로세스 메모리 기준으로 구현했으므로 다중 프로세스 배포 전 공유 제한이 필요하다. N100 Argon2 비용 실측은 실제 장비에서 I1 전에 수행한다.
+- 기록 시각: 2026-12-10 (Asia/Seoul), B2 완료 검증 후.
+- 현재 목표·범위: 국내 일봉 Mock MVP. 마지막 완료 작업 ID **B2**, 다음 작업 ID **C1**. 실제 증권 API 인증·주문은 수행하지 않는다.
+- 완료 변경: A2 커밋 `6195fb4`. B2는 `domain/market/` 불변 데이터·품질·정규화 해시, `adapters/synthetic/` 고정 시드 국내 가상 일봉·평일 달력, `application/market_data.py` 원자적 PostgreSQL 적재, 단위·통합 테스트를 추가했다. B2 변경은 이 체크포인트와 함께 로컬 커밋한다.
+- 실제 검증: B2 테스트 RED(공급자 모듈 없음, 적재 모듈 없음) 확인 후 Windows `uv run --project backend --locked pytest backend/tests -q` 36/36, Linux Docker 동일 시험 36/36 통과. 콘텐츠 해시 `9a058f8ad024b8cfa889c69634a3223471e3a18a9b128a65603bc33a26fa6439`가 양쪽에서 일치했다. 결측·중복·역순·음수·시점·권리·기업행위 미확인 차단과 DB 재적재·롤백 시험 통과. 기존 FastAPI 테스트 의존성 폐기 경고 1개.
+- 진행 중인 작업: B2 상태 기록·로컬 커밋. 바로 다음 행동: C1 전략 입력/출력·시점·버전 실패 테스트를 작성한다. E1에서는 `I-025` 체결 합계와 `filled_quantity` 일치를 단일 트랜잭션·재생 검산으로 확인해야 한다.
+- 차단·미결정: `.codex` ACL로 위험 스킬 공식 비활성화 미적용(실행 금지). `tossinvest-skill`은 확인한 경로에서 제거됐고 실행하지 않았다. 합성 평일 달력은 실제 KRX 휴장일 자료가 아니며 모든 데이터는 SYNTHETIC으로 표시한다. A2 로그인 제한의 다중 프로세스 한계(`I-026`)와 N100 Argon2 비용 실측은 운영 전 처리한다.
 
 ### 이전 체크포인트 (B1)
 
