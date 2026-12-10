@@ -7,6 +7,8 @@ from decimal import Decimal
 from typing import Mapping
 from uuid import UUID
 
+from toss_trading.domain.decimal_utils import canonical_decimal
+
 ParameterValue = int | str | bool | Decimal
 
 
@@ -34,7 +36,7 @@ def _encoded_parameter(value: ParameterValue) -> dict[str, str]:
     if isinstance(value, str):
         return {"type": "str", "value": value}
     if isinstance(value, Decimal) and value.is_finite():
-        return {"type": "decimal", "value": format(value.normalize(), "f")}
+        return {"type": "decimal", "value": canonical_decimal(value)}
     raise ValueError("unsupported strategy parameter")
 
 

@@ -5,6 +5,7 @@ import json
 from datetime import timezone
 from decimal import Decimal
 
+from toss_trading.domain.decimal_utils import canonical_decimal
 from toss_trading.domain.market.models import MarketDataset
 
 
@@ -12,10 +13,6 @@ class DataQualityError(ValueError):
     def __init__(self, code: str) -> None:
         self.code = code
         super().__init__(code)
-
-
-def _decimal(value: Decimal) -> str:
-    return format(value.normalize(), "f")
 
 
 def _utc(value) -> str:
@@ -45,9 +42,9 @@ def dataset_hash(dataset: MarketDataset) -> str:
         "candles": [
             {"symbol": bar.symbol, "date": bar.session_date.isoformat(),
              "bar_start_at": _utc(bar.bar_start_at), "bar_end_at": _utc(bar.bar_end_at),
-             "available_at": _utc(bar.available_at), "open": _decimal(bar.open),
-             "high": _decimal(bar.high), "low": _decimal(bar.low),
-             "close": _decimal(bar.close), "volume": _decimal(bar.volume),
+             "available_at": _utc(bar.available_at), "open": canonical_decimal(bar.open),
+             "high": canonical_decimal(bar.high), "low": canonical_decimal(bar.low),
+             "close": canonical_decimal(bar.close), "volume": canonical_decimal(bar.volume),
              "quality_status": bar.quality_status}
             for bar in dataset.candles
         ],

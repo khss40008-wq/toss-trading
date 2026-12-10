@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
 from typing import Protocol
+from uuid import UUID
 
 from toss_trading.domain.market.models import Candle
 from toss_trading.domain.strategy.version import StrategyVersion
@@ -22,6 +23,7 @@ class StrategyContext:
     decision_at: datetime
     market: str
     symbol: str
+    instrument_id: UUID
     interval: str
     candles: tuple[Candle, ...]
     dataset_hash: str
@@ -37,6 +39,7 @@ class StrategyContext:
 class StrategyDecision:
     action: str
     symbol: str | None
+    instrument_id: UUID | None
     target_weight: Decimal | None
     reason_code: str
     reference_at: datetime | None
@@ -45,14 +48,17 @@ class StrategyDecision:
 
 class StrategyEvaluator(Protocol):
     implementation_id: str
+    code_hash: str
 
     def evaluate(self, context: StrategyContext) -> StrategyDecision: ...
 
 
 def evaluate_strategy(evaluator: StrategyEvaluator, context: StrategyContext) -> StrategyDecision:
-    if (context.decision_at.tzinfo is None or context.market != context.strategy_version.market
+    if (context.decision_at.tzinfo is None or not isinstance(context.instrument_id, UUID)
+            or context.market != context.strategy_version.market
             or context.interval != context.strategy_version.interval
             or evaluator.implementation_id != context.strategy_version.implementation_id
+            or evaluator.code_hash != context.strategy_version.code_hash
             or context.source_kind != "SYNTHETIC" or not context.quality_version
             or len(context.dataset_hash) != 64
             or not isinstance(context.candles, tuple)
@@ -79,10 +85,12 @@ def evaluate_strategy(evaluator: StrategyEvaluator, context: StrategyContext) ->
                  or decision.reference_at not in {bar.bar_end_at for bar in context.candles}))):
         raise StrategyContractError("invalid strategy decision")
     if decision.action == "HOLD":
-        if decision.symbol is not None or decision.target_weight is not None:
+        if (decision.symbol is not None or decision.instrument_id is not None
+                or decision.target_weight is not None):
             raise StrategyContractError("HOLD cannot carry a target")
     elif decision.action == "TARGET_WEIGHT":
         if (decision.symbol != context.symbol
+                or decision.instrument_id != context.instrument_id
                 or not isinstance(decision.target_weight, Decimal)
                 or not decision.target_weight.is_finite()
                 or not Decimal("0") <= decision.target_weight <= Decimal("1")):

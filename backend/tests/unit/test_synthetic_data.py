@@ -71,3 +71,14 @@ def test_provider_needs_no_network(monkeypatch):
         seed=7, start=date(2026, 1, 5), sessions=2, symbols=("SYN001",),
     )
     assert len(result.candles) == 2
+
+
+def test_large_decimal_candle_hash_ignores_decimal_context(dataset):
+    first = dataset.candles[0]
+    large = Decimal("123456789.123456789")
+    changed = replace(dataset, candles=(replace(first, open=large, high=large,
+                                                 low=large, close=large),) + dataset.candles[1:])
+    baseline = dataset_hash(changed)
+    with localcontext() as decimal_context:
+        decimal_context.prec = 6
+        assert dataset_hash(changed) == baseline
