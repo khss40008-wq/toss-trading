@@ -1,0 +1,21 @@
+# 자격 증명과 로컬 설정
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*token*.json
+*secret*.json
+
+# 생성물
+__pycache__/
+*.py[cod]
+node_modules/
+dist/
+build/
+coverage/
+*.tsbuildinfo
+.venv/
+.pytest_cache/
