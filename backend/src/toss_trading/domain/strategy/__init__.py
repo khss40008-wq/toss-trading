@@ -1,0 +1,1 @@
+"""Pure versioned strategy evaluation."""
