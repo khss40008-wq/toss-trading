@@ -7,6 +7,7 @@ from uuid import UUID, uuid4
 
 from sqlalchemy import func, select
 from sqlalchemy.engine import Connection, Engine
+from toss_trading.adapters.persistence.transactions import command_transaction
 
 from toss_trading.adapters.persistence.models import (
     account_ledger, paper_account, paper_fill, paper_order, position,
@@ -294,10 +295,11 @@ def _ledger(conn: Connection, *, account_id: UUID, event_key: str, event_type: s
 
 
 @_fixed_decimal
-def record_approved_order(engine: Engine, *, account_id: UUID, instrument_id: UUID,
+def record_approved_order(engine: Engine | Connection, *, account_id: UUID, instrument_id: UUID,
                           client_order_key: str, side: str, quantity: Decimal,
                           limit_price: Decimal, reserved_amount: Decimal,
-                          submitted_at: datetime, risk_check=None) -> UUID:
+                          submitted_at: datetime, risk_check=None,
+                          strategy_run_id: UUID | None = None) -> UUID:
     if risk_check is None:
         raise PaperCommandBlocked("risk gate required")
     if (not client_order_key or side not in {"BUY", "SELL"}
@@ -312,7 +314,7 @@ def record_approved_order(engine: Engine, *, account_id: UUID, instrument_id: UU
             raise ValueError("sell order reserves quantity")
     fault = None
     result_id = None
-    with engine.begin() as conn:
+    with command_transaction(engine) as conn:
         account, snapshot, fault = _locked_account(conn, account_id)
         if fault is None:
             if risk_check is not None:
@@ -327,9 +329,9 @@ def record_approved_order(engine: Engine, *, account_id: UUID, instrument_id: UU
                 if side == "SELL":
                     previous_reserve = Decimal("0")
                 if (existing.instrument_id, existing.side, existing.quantity,
-                        existing.limit_price, existing.submitted_at,
+                        existing.limit_price, existing.submitted_at, existing.strategy_run_id,
                         previous_reserve) != (instrument_id, side, quantity, limit_price,
-                                             submitted_at, reserved_amount):
+                                             submitted_at, strategy_run_id, reserved_amount):
                     raise OrderConflict("same order key has different input")
                 result_id = existing.id
             else:
@@ -345,7 +347,7 @@ def record_approved_order(engine: Engine, *, account_id: UUID, instrument_id: UU
                 result_id = uuid4()
                 conn.execute(paper_order.insert().values(
                     id=result_id, account_id=account_id,
-                    client_order_key=client_order_key, strategy_run_id=None,
+                    client_order_key=client_order_key, strategy_run_id=strategy_run_id,
                     instrument_id=instrument_id, side=side, type="LIMIT",
                     quantity=quantity, limit_price=limit_price,
                     filled_quantity=Decimal("0"), status="OPEN",
@@ -368,7 +370,7 @@ def _reserved_for_order(conn: Connection, order_id: UUID, side: str) -> Decimal:
 
 
 @_fixed_decimal
-def record_paper_fill(engine: Engine, *, order_id: UUID, fill_key: str,
+def record_paper_fill(engine: Engine | Connection, *, order_id: UUID, fill_key: str,
                       quantity: Decimal, price: Decimal, fee: Decimal,
                       tax: Decimal, slippage: Decimal, data_snapshot_hash: str,
                       filled_at: datetime, risk_check=None) -> UUID:
@@ -380,7 +382,7 @@ def record_paper_fill(engine: Engine, *, order_id: UUID, fill_key: str,
         raise ValueError("invalid paper fill provenance")
     fault = None
     result_id = None
-    with engine.begin() as conn:
+    with command_transaction(engine) as conn:
         order_account = conn.scalar(select(paper_order.c.account_id).where(paper_order.c.id == order_id))
         if order_account is None:
             raise ValueError("paper order missing")

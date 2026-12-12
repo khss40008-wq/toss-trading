@@ -5,7 +5,8 @@ from decimal import Decimal, ROUND_HALF_EVEN, localcontext
 from uuid import UUID, uuid4
 
 from sqlalchemy import func, select
-from sqlalchemy.engine import Engine
+from sqlalchemy.engine import Connection, Engine
+from toss_trading.adapters.persistence.transactions import command_transaction, read_connection
 
 from toss_trading.adapters.persistence.models import (
     account_ledger, candle, data_source, dataset_version, instrument,
@@ -16,6 +17,7 @@ from toss_trading.adapters.persistence.paper_repository import (
     PaperCommandBlocked, record_approved_order, record_paper_fill,
 )
 from toss_trading.adapters.synthetic.provider import SyntheticMarketDataProvider
+from toss_trading.domain.market.models import MarketDataset
 from toss_trading.domain.risk.policy import (
     MarketEvidence, OrderExposure, RiskPolicy, assess_order,
 )
@@ -59,7 +61,7 @@ def _market(conn, dataset_version_id: UUID, instrument_id: UUID,
                           row.quality_status, row.available_at, row.close), row.content_hash
 
 
-def _verify_synthetic_dataset(conn, dataset_version_id: UUID) -> None:
+def _verify_synthetic_dataset(conn, dataset_version_id: UUID) -> MarketDataset:
     metadata = conn.execute(select(
         dataset_version.c.seed, dataset_version.c.content_hash,
         dataset_version.c.generator_version, dataset_version.c.calendar_version,
@@ -134,6 +136,7 @@ def _verify_synthetic_dataset(conn, dataset_version_id: UUID) -> None:
                 or (rows[0].opens_at, rows[0].closes_at, rows[0].status) !=
                    (session.opens_at, session.closes_at, session.status)):
             raise RiskBlocked("DATA_HASH_MISMATCH")
+    return expected
 
 
 def _policy(conn, account_id: UUID, now: datetime) -> RiskPolicy | None:
@@ -196,8 +199,8 @@ def _check(conn, account, snapshot, market: MarketEvidence,
         raise RiskBlocked(decision.code)
 
 
-def _record_block(engine: Engine, account_id: UUID, code: str, now: datetime) -> None:
-    with engine.begin() as conn:
+def _record_block(engine: Engine | Connection, account_id: UUID, code: str, now: datetime) -> None:
+    with command_transaction(engine) as conn:
         conn.execute(risk_event.insert().values(
             id=uuid4(), account_id=account_id, order_id=None, policy_id=None,
             code=code, decision="BLOCK", observed_json={"mode": "SYNTHETIC_PAPER"},
@@ -219,11 +222,11 @@ def _repository_block_code(error: PaperCommandBlocked) -> str:
     return "PAPER_COMMAND_BLOCKED"
 
 
-def submit_paper_order(engine: Engine, *, account_id: UUID, instrument_id: UUID,
+def submit_paper_order(engine: Engine | Connection, *, account_id: UUID, instrument_id: UUID,
                        dataset_version_id: UUID, bar_start_at: datetime,
                        client_order_key: str, side: str, quantity: Decimal,
                        limit_price: Decimal, reserved_amount: Decimal,
-                       now: datetime) -> UUID:
+                       now: datetime, strategy_run_id: UUID | None = None) -> UUID:
     if now.tzinfo is None:
         raise ValueError("Paper decision time must be aware")
     try:
@@ -236,7 +239,7 @@ def submit_paper_order(engine: Engine, *, account_id: UUID, instrument_id: UUID,
             engine, account_id=account_id, instrument_id=instrument_id,
             client_order_key=client_order_key, side=side, quantity=quantity,
             limit_price=limit_price, reserved_amount=reserved_amount,
-            submitted_at=now, risk_check=check)
+            submitted_at=now, risk_check=check, strategy_run_id=strategy_run_id)
     except RiskBlocked as error:
         _record_block(engine, account_id, error.code, now)
         raise
@@ -246,14 +249,14 @@ def submit_paper_order(engine: Engine, *, account_id: UUID, instrument_id: UUID,
         raise RiskBlocked(code) from None
 
 
-def fill_paper_order(engine: Engine, *, order_id: UUID,
+def fill_paper_order(engine: Engine | Connection, *, order_id: UUID,
                      dataset_version_id: UUID, bar_start_at: datetime,
                      fill_key: str, quantity: Decimal, fee: Decimal,
                      tax: Decimal, slippage: Decimal, now: datetime) -> UUID:
     if now.tzinfo is None:
         raise ValueError("Paper fill time must be aware")
     market_error = None
-    with engine.connect() as conn:
+    with read_connection(engine) as conn:
         order = conn.execute(select(paper_order.c.account_id, paper_order.c.instrument_id)
                              .where(paper_order.c.id == order_id)).one_or_none()
         if order is None:
