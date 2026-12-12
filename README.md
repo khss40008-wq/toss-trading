@@ -2,7 +2,30 @@
 
 토스증권 공식 Open API를 활용하는 개인용 퀀트 주식 자동매매 플랫폼 프로젝트입니다.
 
-현재는 **서비스 기획·요구사항 정의를 마치고 아키텍처 설계를 준비하는 단계**입니다. 애플리케이션 코드, 주문 엔진, 모의매매 엔진, 배포 환경은 아직 없습니다. 개발과 테스트는 Mock·자체 모의매매를 기본으로 하며, AI 에이전트의 실계좌 주문 실행을 금지합니다. 목표는 하나의 매매 봇이 아니라 전략을 연구·등록·검증·비교·독립 운영하는 개인용 플랫폼입니다. 운영 서버는 Codex/ChatGPT 세션 없이 동작하도록 설계합니다.
+로컬 MVP에서 합성 일봉을 생성하고, 이동평균 전략을 등록해 백테스트와 모의매매를 실행할 수 있습니다. 브라우저 화면은 대시보드·전략·백테스트·모의매매·운영으로 구성되어 있습니다.
+
+## 로컬 실행
+
+`infra/.env.example`을 `infra/.env`로 복사해 임의의 긴 PostgreSQL 비밀번호를 설정합니다. 기존 `infra/.env`가 있다면 값을 유지합니다. 로컬 기본 주소는 `http://127.0.0.1:8080`입니다. 포트를 바꾸면 `APP_PORT`와 `APP_ALLOWED_ORIGIN`을 함께 맞춥니다.
+
+```powershell
+docker compose --env-file infra/.env -p toss-mvp -f infra/app.compose.yaml up -d --build --wait
+docker compose --env-file infra/.env -p toss-mvp -f infra/app.compose.yaml exec app /app/.venv/bin/python -m toss_trading.admin
+```
+
+두 번째 명령에서 관리자 이름과 비밀번호를 한 번 입력합니다. 이후 브라우저에서 로그인하고, 대시보드에서 합성 데이터를 생성한 뒤 전략과 버전을 등록합니다. Paper를 실행하려면 가상 계좌와 위험 정책을 먼저 만듭니다. 백테스트와 Paper 작업은 별도 worker가 처리합니다.
+
+복구 대기 상태에서는 기존 원장과 가상 미체결 주문을 확인합니다. 예약을 해제한 뒤 동일 계좌에 새 실행을 승인하면 마지막 평가·원장 사건 이후부터 이어집니다. 전체 비상 정지는 DB에 유지되며 현재 관리자 화면에서는 해제할 수 없습니다.
+
+## 백업 및 복원 확인
+
+다음은 **로컬 테스트 DB에 대한 복원 시험**입니다. 백업은 PostgreSQL 컨테이너 안의 요청된 경로에 만들고, 복원은 새 시험 DB로 수행합니다. 백업 파일은 관리자 해시와 가상 계좌 기록을 포함하므로 Git 밖에 보관합니다.
+
+```powershell
+docker compose --env-file infra/.env -p toss-mvp -f infra/app.compose.yaml exec -T postgres pg_dump -U toss_trading -Fc -f /tmp/toss-trading.dump toss_trading
+docker compose --env-file infra/.env -p toss-mvp -f infra/app.compose.yaml exec -T postgres createdb -U toss_trading toss_restore_drill
+docker compose --env-file infra/.env -p toss-mvp -f infra/app.compose.yaml exec -T postgres pg_restore -U toss_trading --exit-on-error -d toss_restore_drill /tmp/toss-trading.dump
+```
 
 ## 시작 전 읽을 문서
 
@@ -26,7 +49,7 @@ CTO의 MVP 추천안은 **합성 데이터 → 참조 전략 1개 → 재현 백
 - 공식 API 문서와 최신 라이브러리 문서를 확인한 후 설계합니다.
 - 작은 검증 가능한 단위로 테스트, 구현, 리뷰, 결과 기록을 진행합니다.
 - 프로젝트 범위 역할 설정은 `.codex/agents/`에 보관합니다. 이 대화 환경에서 해당 설정을 지정해 호출하는 기능은 확인되지 않았으므로, 필요할 때 역할 지침을 작업 요청에 명시해 사용합니다.
-- 현재 `tossinvest-skill`은 설치되어 있으나 보안 검토와 격리가 끝나기 전까지 실행하지 않습니다.
+- `tossinvest-skill`은 프로젝트 안전 규칙에 따라 실행이 금지됩니다.
 
 ## 공식 자료
 

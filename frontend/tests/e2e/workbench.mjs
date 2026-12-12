@@ -1,4 +1,4 @@
-export default async function verifyWorkbench(page, password) {
+export default async function verifyWorkbench(page, password, origin = "http://127.0.0.1:5173", prepareRecovery = false) {
   const nav = (name) => page.getByRole("navigation", { name: "관리 메뉴" }).getByRole("link", { name, exact: true });
   const panel = (name) => page.locator("section").filter({ has: page.getByRole("heading", { name, exact: true }) });
   const choose = async (parent, label, index = 1) => {
@@ -7,7 +7,7 @@ export default async function verifyWorkbench(page, password) {
     return (await control.selectOption({ index }))[0];
   };
   await page.setViewportSize({ width: 1440, height: 980 });
-  await page.goto("http://127.0.0.1:5173");
+  await page.goto(origin);
   await page.getByLabel("사용자 이름").fill("browser-qa");
   await page.getByLabel("비밀번호").fill(password);
   await page.getByRole("button", { name: "로그인", exact: true }).click();
@@ -59,6 +59,7 @@ export default async function verifyWorkbench(page, password) {
   await paper.getByRole("button", { name: "Paper 시작" }).click();
   await paper.getByText("모의매매 실행을 시작했습니다.", { exact: true }).waitFor();
   await panel("가상 실행과 주문").getByRole("cell", { name: "BUY", exact: true }).first().waitFor({ timeout: 20000 });
+  if (prepareRecovery) return "Compose 브라우저 흐름과 가상 주문 확인. 복구 훈련용 실행 준비 완료";
 
   await nav("운영").click();
   const stop = panel("전체 비상 정지");

@@ -37,10 +37,18 @@ def load_settings(environ: Mapping[str, str] | None = None) -> Settings:
     values = os.environ if environ is None else environ
     raw_database_url = values.get("APP_DATABASE_URL", "")
     raw_origin = values.get("APP_ALLOWED_ORIGIN", "")
-    if not raw_database_url or not raw_origin:
-        raise ValueError("APP_DATABASE_URL and APP_ALLOWED_ORIGIN are required")
+    database_parts = tuple(values.get(key, "") for key in (
+        "APP_DB_HOST", "APP_DB_NAME", "APP_DB_USER", "APP_DB_PASSWORD",
+    ))
+    if (not raw_database_url and not all(database_parts)) or not raw_origin:
+        raise ValueError("database configuration and APP_ALLOWED_ORIGIN are required")
     try:
-        database_url = make_url(raw_database_url)
+        if raw_database_url:
+            database_url = make_url(raw_database_url)
+        else:
+            host, database, username, password = database_parts
+            database_url = URL.create("postgresql+psycopg", host=host, database=database,
+                                      username=username, password=password)
     except (ArgumentError, ValueError, TypeError):
         raise ValueError("invalid application configuration") from None
     raw_secure = values.get("APP_SECURE_COOKIES", "true").lower()

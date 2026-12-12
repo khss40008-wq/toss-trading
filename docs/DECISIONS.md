@@ -131,3 +131,9 @@
 
 - 날짜: 2026-12-12
 - 결정: PostgreSQL 스키마별 worker 하나가 합성 일봉의 이용 가능 시각에 맞춰 실행 위치별 작업을 발행한다. 전략·위험 판단·Paper 원장·완료 상태는 worker가 소유한 트랜잭션에서 처리한다. 기본 합성 비용 모델은 `synthetic-zero-v1`이다. 재시작 시 미완료 Paper 작업과 실행을 복구 대기로 보내고, 관리자가 원장과 데이터를 확인한 뒤 새 실행 ID로 재승인한다. F2에서 비상 정지 성공은 DB 확정을 기준으로 하며 독립 worker는 DB 접근 실패 시 자체 메모리 정지를 유지한다.
+
+## D-023: I1 로컬 Compose 네트워크
+
+- 날짜: 2026-12-12
+- 결정: 앱은 프론트엔드 정적 빌드와 API를 동일 출처에서 제공한다. 앱·worker·PostgreSQL은 외부 경로가 없는 내부 네트워크에 두고, 고정 upstream의 Nginx가 호스트 loopback에만 게시된다. 운영 데이터 볼륨은 테스트 DB Compose와 분리한다.
+- 근거: Windows Docker Desktop에서 내부 네트워크에만 연결한 앱을 직접 게시하면 호스트에서 연결할 수 없었다. ingress 추가 뒤 Playwright 접속과 worker의 기본 경로 부재를 확인했다. [Docker Compose 네트워크](https://docs.docker.com/reference/compose-file/networks/), [Nginx 공식 이미지](https://hub.docker.com/_/nginx/).

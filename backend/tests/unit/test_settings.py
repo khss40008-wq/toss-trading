@@ -44,3 +44,19 @@ def test_direct_settings_construction_cannot_bypass_cookie_policy():
                      host="localhost", database="test")
     with pytest.raises(ValueError):
         Settings(database_url=url, allowed_origin="http://remote.example", secure_cookies=False)
+
+
+def test_compose_database_password_is_not_parsed_as_a_url():
+    fake_password = "test:@/?#%"
+    values = {
+        "APP_DB_HOST": "postgres", "APP_DB_NAME": "toss_trading",
+        "APP_DB_USER": "toss_trading", "APP_DB_PASSWORD": fake_password,
+        "APP_ALLOWED_ORIGIN": "http://127.0.0.1:8080", "APP_SECURE_COOKIES": "false",
+    }
+    settings = load_settings(values)
+    assert settings.database_url.host == "postgres"
+    assert settings.database_url.password == fake_password
+    assert fake_password not in str(settings.database_url)
+    values.pop("APP_DB_PASSWORD")
+    with pytest.raises(ValueError):
+        load_settings(values)

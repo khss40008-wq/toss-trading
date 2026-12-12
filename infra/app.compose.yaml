@@ -1,0 +1,79 @@
+x-app: &application
+  image: toss-trading-mvp:local
+  build:
+    context: ..
+    dockerfile: infra/app.Dockerfile
+  environment: &app-environment
+    APP_DB_HOST: postgres
+    APP_DB_NAME: toss_trading
+    APP_DB_USER: toss_trading
+    APP_DB_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in infra/.env}
+    APP_ALLOWED_ORIGIN: ${APP_ALLOWED_ORIGIN:-http://127.0.0.1:8080}
+    APP_SECURE_COOKIES: ${APP_SECURE_COOKIES:-false}
+
+services:
+  postgres:
+    image: postgres:18.7-alpine
+    environment:
+      POSTGRES_DB: toss_trading
+      POSTGRES_USER: toss_trading
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in infra/.env}
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U toss_trading -d toss_trading"]
+      interval: 2s
+      timeout: 2s
+      retries: 20
+    volumes:
+      - app_postgres_data:/var/lib/postgresql
+
+  migrate:
+    <<: *application
+    command: ["/app/.venv/bin/python", "-m", "toss_trading.serve", "--migrate"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  app:
+    <<: *application
+    environment:
+      <<: *app-environment
+      APP_STATIC_DIRECTORY: /app/web
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "/app/.venv/bin/python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8080/health/ready', timeout=3).close()"]
+      interval: 5s
+      timeout: 4s
+      retries: 10
+    restart: unless-stopped
+
+  worker:
+    <<: *application
+    command: ["/app/.venv/bin/python", "-m", "toss_trading.worker"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: on-failure
+
+  ingress:
+    image: nginx:1.30.9-alpine
+    depends_on:
+      app:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${APP_PORT:-8080}:8080"
+    volumes:
+      - ./ingress.conf:/etc/nginx/conf.d/default.conf:ro
+    networks:
+      - default
+      - loopback_ingress
+    restart: unless-stopped
+
+volumes:
+  app_postgres_data:
+
+networks:
+  default:
+    internal: true
+  loopback_ingress:
