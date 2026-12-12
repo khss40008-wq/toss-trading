@@ -101,6 +101,7 @@ def store_synthetic_dataset(engine: Engine, dataset: MarketDataset) -> UUID:
                 "mode": "synthetic", "rights_status": dataset.rights_status,
                 "display_allowed": dataset.display_allowed,
                 "corporate_actions_confirmed": dataset.corporate_actions_confirmed,
+                "symbols": list(dataset.symbols),
             },
             created_at=datetime.now(timezone.utc),
         ))

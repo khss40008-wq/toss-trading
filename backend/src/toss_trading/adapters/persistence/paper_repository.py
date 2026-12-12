@@ -297,7 +297,9 @@ def _ledger(conn: Connection, *, account_id: UUID, event_key: str, event_type: s
 def record_approved_order(engine: Engine, *, account_id: UUID, instrument_id: UUID,
                           client_order_key: str, side: str, quantity: Decimal,
                           limit_price: Decimal, reserved_amount: Decimal,
-                          submitted_at: datetime) -> UUID:
+                          submitted_at: datetime, risk_check=None) -> UUID:
+    if risk_check is None:
+        raise PaperCommandBlocked("risk gate required")
     if (not client_order_key or side not in {"BUY", "SELL"}
             or submitted_at.tzinfo is None or _money(quantity) <= 0
             or _money(limit_price) <= 0 or _money(reserved_amount) < 0):
@@ -313,6 +315,8 @@ def record_approved_order(engine: Engine, *, account_id: UUID, instrument_id: UU
     with engine.begin() as conn:
         account, snapshot, fault = _locked_account(conn, account_id)
         if fault is None:
+            if risk_check is not None:
+                risk_check(conn, account, snapshot, None)
             existing = conn.execute(select(paper_order).where(
                 paper_order.c.account_id == account_id,
                 paper_order.c.client_order_key == client_order_key)).one_or_none()
@@ -367,7 +371,9 @@ def _reserved_for_order(conn: Connection, order_id: UUID, side: str) -> Decimal:
 def record_paper_fill(engine: Engine, *, order_id: UUID, fill_key: str,
                       quantity: Decimal, price: Decimal, fee: Decimal,
                       tax: Decimal, slippage: Decimal, data_snapshot_hash: str,
-                      filled_at: datetime) -> UUID:
+                      filled_at: datetime, risk_check=None) -> UUID:
+    if risk_check is None:
+        raise PaperCommandBlocked("risk gate required")
     fill = PaperFill(fill_key, quantity, price, fee, tax, slippage)
     if (filled_at.tzinfo is None or len(data_snapshot_hash) != 64
             or any(char not in "0123456789abcdef" for char in data_snapshot_hash.lower())):
@@ -382,6 +388,8 @@ def record_paper_fill(engine: Engine, *, order_id: UUID, fill_key: str,
         if fault is None:
             row = conn.execute(select(paper_order).where(
                 paper_order.c.id == order_id).with_for_update()).one()
+            if risk_check is not None:
+                risk_check(conn, account, snapshot, row)
             existing = conn.execute(select(paper_fill).where(
                 paper_fill.c.order_id == order_id, paper_fill.c.fill_key == fill_key)).one_or_none()
             if existing is not None:

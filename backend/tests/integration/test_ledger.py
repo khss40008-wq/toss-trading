@@ -11,11 +11,24 @@ from toss_trading.adapters.persistence.models import (
 )
 from toss_trading.adapters.persistence.paper_repository import (
     LedgerInvariantError, OrderConflict, PaperCommandBlocked,
-    record_approved_order, record_paper_fill, cancel_paper_order,
+    record_approved_order as _record_approved_order,
+    record_paper_fill as _record_paper_fill, cancel_paper_order,
     replay_account,
 )
 from toss_trading.adapters.synthetic.provider import SyntheticMarketDataProvider
 from toss_trading.application.market_data import store_synthetic_dataset
+
+
+def _test_risk_approval(_conn, _account, _snapshot, _order):
+    """E1 storage tests isolate ledger behavior from the F1 risk policy."""
+
+
+def record_approved_order(*args, **kwargs):
+    return _record_approved_order(*args, risk_check=_test_risk_approval, **kwargs)
+
+
+def record_paper_fill(*args, **kwargs):
+    return _record_paper_fill(*args, risk_check=_test_risk_approval, **kwargs)
 
 
 @pytest.fixture
