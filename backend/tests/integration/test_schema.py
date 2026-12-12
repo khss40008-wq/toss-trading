@@ -15,7 +15,7 @@ EXPECTED_TABLES = {
     "candle", "strategy_definition", "strategy_version", "backtest_run",
     "backtest_result", "backtest_trade", "paper_account", "paper_order",
     "paper_fill", "account_ledger", "position", "risk_policy", "risk_event",
-    "strategy_run", "system_event", "job", "admin_user", "admin_session",
+    "strategy_run", "system_event", "job", "admin_user", "admin_session", "toss_daily_snapshot",
 }
 
 

@@ -1,4 +1,4 @@
-"""SQLAlchemy Core models for the synthetic-only MVP."""
+"""SQLAlchemy Core models with isolated synthetic and broker data."""
 
 from sqlalchemy import (
     Boolean, CheckConstraint, Column, Date, DateTime, ForeignKey, ForeignKeyConstraint, Index,
@@ -35,6 +35,14 @@ def time(name: str, nullable: bool = False):
 def document(name: str, nullable: bool = False):
     return Column(name, JSON, nullable=nullable)
 
+
+toss_daily_snapshot = Table(
+    "toss_daily_snapshot", metadata, uid(True), string("capture_hash", 64),
+    string("content_hash", 64), string("symbol", 32), string("rights_version"),
+    time("collected_at"), time("retention_until"), document("candles_json"),
+    UniqueConstraint("capture_hash", name="uq_toss_daily_capture"),
+    CheckConstraint("retention_until > collected_at", name="toss_daily_retention"),
+)
 
 data_source = Table(
     "data_source", metadata, uid(True), string("kind", 32), string("name"),
