@@ -61,6 +61,9 @@ def require_admin_mutation(request: Request) -> tuple[object, str]:
     return request.app.state.auth_guard(request)
 
 
+def require_admin(request: Request) -> tuple[object, str]:
+    return request.app.state.auth_reader(request)
+
 def install_auth_routes(router: APIRouter, engine: Engine, settings: Settings):
     limiter = LoginLimiter()
     dummy_hash = PASSWORD_HASHER.hash(secrets.token_urlsafe(32))
@@ -177,4 +180,4 @@ def install_auth_routes(router: APIRouter, engine: Engine, settings: Settings):
         response.delete_cookie("admin_session", path="/api/v1")
         response.delete_cookie("auth_csrf", path="/api/v1")
 
-    return guard_mutation
+    return guard_mutation, current_admin

@@ -9,7 +9,8 @@ from uuid import UUID
 from uuid import uuid4
 
 from sqlalchemy import select
-from sqlalchemy.engine import Engine
+from sqlalchemy.engine import Connection, Engine
+from toss_trading.adapters.persistence.transactions import command_transaction
 
 from toss_trading.domain.backtest.clock import PortfolioSnapshot, run_backtest_clock
 from toss_trading.domain.backtest.costs import CostModel, price_and_cost
@@ -196,7 +197,7 @@ def _run_synthetic_backtest(dataset: MarketDataset, symbol: str, instrument_id: 
                           calculate_metrics(tuple(curve), tuple(closed)), cash, quantity)
 
 
-def store_backtest_result(engine: Engine, strategy_version_id: UUID,
+def store_backtest_result(engine: Engine | Connection, strategy_version_id: UUID,
                           dataset_version_id: UUID, config: BacktestConfig,
                           result: BacktestResult, dataset: MarketDataset,
                           evaluator: StrategyEvaluator, version: StrategyVersion) -> UUID:
@@ -228,7 +229,7 @@ def store_backtest_result(engine: Engine, strategy_version_id: UUID,
                           "equity": canonical_decimal(point.equity)}
                          for point in result.equity_curve],
     }
-    with engine.begin() as conn:
+    with command_transaction(engine) as conn:
         version_row = conn.execute(select(strategy_version).where(
             strategy_version.c.id == strategy_version_id)).one_or_none()
         if version_row is None:

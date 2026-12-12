@@ -15,6 +15,7 @@ from toss_trading.adapters.persistence.models import candle, job, paper_account,
 from toss_trading.adapters.persistence.paper_repository import LedgerInvariantError, _replay_account
 from toss_trading.application.paper_commands import RiskBlocked, _verify_synthetic_dataset, emergency_stop_all
 from toss_trading.application.recovery import recover_on_start
+from toss_trading.application.backtest_jobs import run_pending_backtest
 from toss_trading.worker.paper_tick import evaluate_paper_tick
 
 
@@ -220,7 +221,7 @@ class PaperWorker:
                         guard.execute(select(1))
                         guard.commit()
                         schedule_due_ticks(self.engine)
-                        if self.run_once() is None:
+                        if self.run_once() is None and not run_pending_backtest(self.engine):
                             shutdown.wait(poll_seconds)
                 finally:
                     # Close the physical session so even a failed unlock releases ownership.

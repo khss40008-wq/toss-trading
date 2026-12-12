@@ -8,9 +8,15 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from sqlalchemy import create_engine, select, text
 from sqlalchemy.exc import SQLAlchemyError
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from toss_trading.adapters.persistence.models import admin_user
 from toss_trading.api.auth import install_auth_routes
+from toss_trading.api.routes.backtests import install_backtest_routes
+from toss_trading.api.routes.market import install_market_routes
+from toss_trading.api.routes.operations import install_operations_routes
+from toss_trading.api.routes.paper import install_paper_routes
+from toss_trading.api.routes.strategies import install_strategy_routes
 from toss_trading.application.settings import Settings, load_settings
 
 
@@ -26,6 +32,24 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             engine.dispose()
 
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+
+    @app.exception_handler(StarletteHTTPException)
+    async def http_error(_: Request, error: StarletteHTTPException) -> JSONResponse:
+        codes = {401: "AUTH_REQUIRED", 403: "FORBIDDEN", 404: "NOT_FOUND", 409: "CONFLICT",
+                 422: "INVALID_REQUEST", 423: "SAFETY_BLOCKED", 429: "RATE_LIMITED",
+                 503: "UNAVAILABLE"}
+        return JSONResponse(status_code=error.status_code, headers=error.headers, content={
+            "code": codes.get(error.status_code, "HTTP_ERROR"),
+            "message": error.detail if isinstance(error.detail, str) else "Request rejected",
+            "request_id": uuid4().hex, "details": {},
+        })
+
+    @app.exception_handler(SQLAlchemyError)
+    async def database_error(_: Request, __: SQLAlchemyError) -> JSONResponse:
+        return JSONResponse(status_code=503, content={
+            "code": "UNAVAILABLE", "message": "Database confirmation unavailable",
+            "request_id": uuid4().hex, "details": {},
+        })
 
     @app.exception_handler(RequestValidationError)
     async def validation_error(_: Request, __: RequestValidationError) -> JSONResponse:
@@ -49,6 +73,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return {"status": "ready"}
 
     router = APIRouter(prefix="/api/v1")
-    app.state.auth_guard = install_auth_routes(router, engine, settings)
+    app.state.auth_guard, app.state.auth_reader = install_auth_routes(router, engine, settings)
+    install_market_routes(router, engine)
+    install_strategy_routes(router, engine)
+    install_backtest_routes(router, engine)
+    install_operations_routes(router, engine)
+    install_paper_routes(router, engine)
     app.include_router(router)
     return app

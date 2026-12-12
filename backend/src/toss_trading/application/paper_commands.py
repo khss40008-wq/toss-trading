@@ -11,7 +11,7 @@ from toss_trading.adapters.persistence.transactions import command_transaction, 
 from toss_trading.adapters.persistence.models import (
     account_ledger, candle, data_source, dataset_version, instrument,
     paper_account, paper_order, risk_event, risk_policy, system_event,
-    exchange, market_session,
+    exchange, market_session, strategy_run,
 )
 from toss_trading.adapters.persistence.paper_repository import (
     PaperCommandBlocked, record_approved_order, record_paper_fill,
@@ -139,10 +139,13 @@ def _verify_synthetic_dataset(conn, dataset_version_id: UUID) -> MarketDataset:
     return expected
 
 
-def _policy(conn, account_id: UUID, now: datetime) -> RiskPolicy | None:
-    row = conn.execute(select(risk_policy).where(
+def _policy(conn, account_id: UUID, now: datetime, policy_id: UUID | None = None) -> RiskPolicy | None:
+    query = select(risk_policy).where(
         risk_policy.c.account_id == account_id,
-        risk_policy.c.enabled_at <= now).order_by(
+        risk_policy.c.enabled_at <= now)
+    if policy_id is not None:
+        query = query.where(risk_policy.c.id == policy_id)
+    row = conn.execute(query.order_by(
         risk_policy.c.version.desc()).limit(1).with_for_update(read=True)).one_or_none()
     if row is None:
         return None
@@ -161,8 +164,20 @@ def _check(conn, account, snapshot, market: MarketEvidence,
            now: datetime, side: str, quantity: Decimal,
            order_price: Decimal, own_reserved_cash: Decimal = Decimal("0"),
            own_reserved_quantity: Decimal = Decimal("0"),
-           own_order_id: UUID | None = None) -> None:
-    policy = _policy(conn, account.id, now)
+           own_order_id: UUID | None = None,
+           run_id: UUID | None = None) -> None:
+    policy_at = now
+    policy_id = None
+    if run_id is not None:
+        checkpoint = conn.scalar(select(strategy_run.c.checkpoint_json).where(
+            strategy_run.c.id == run_id, strategy_run.c.account_id == account.id,
+            strategy_run.c.state == "RUNNING").with_for_update(read=True))
+        if checkpoint is None:
+            raise RiskBlocked("RUN_NOT_ACTIVE")
+        if "policy_id" in checkpoint:
+            policy_id = UUID(checkpoint["policy_id"])
+            policy_at = datetime.now(timezone.utc)
+    policy = _policy(conn, account.id, policy_at, policy_id)
     with localcontext() as context:
         context.prec = 38
         context.rounding = ROUND_HALF_EVEN
@@ -194,7 +209,7 @@ def _check(conn, account, snapshot, market: MarketEvidence,
                 instrument_id, Decimal("0"))
                 - own_reserved_quantity),
             len(existing_symbols), instrument_id in existing_symbols)
-        decision = assess_order(policy, market, exposure, now)
+        decision = assess_order(policy, market, exposure, now, policy_at=policy_at)
     if not decision.allowed:
         raise RiskBlocked(decision.code)
 
@@ -233,7 +248,7 @@ def submit_paper_order(engine: Engine | Connection, *, account_id: UUID, instrum
         def check(conn, account, snapshot, _order):
             market, _ = _market(conn, dataset_version_id, instrument_id, bar_start_at)
             _check(conn, account, snapshot, market, instrument_id,
-                   now, side, quantity, limit_price)
+                   now, side, quantity, limit_price, run_id=strategy_run_id)
 
         return record_approved_order(
             engine, account_id=account_id, instrument_id=instrument_id,
@@ -284,7 +299,7 @@ def fill_paper_order(engine: Engine | Connection, *, order_id: UUID,
                 account_ledger.c.order_id == order_id))
             _check(conn, account, snapshot, current_market, locked_order.instrument_id, now,
                    locked_order.side, quantity, current_market.price,
-                   reserved_cash, reserved_quantity, order_id)
+                   reserved_cash, reserved_quantity, order_id, locked_order.strategy_run_id)
 
         return record_paper_fill(
             engine, order_id=order_id, fill_key=fill_key,
@@ -300,19 +315,30 @@ def fill_paper_order(engine: Engine | Connection, *, order_id: UUID,
         raise RiskBlocked(code) from None
 
 
-def emergency_stop_all(engine: Engine, *, reason_code: str) -> int:
+def emergency_stop_all(engine: Engine | Connection, *, reason_code: str) -> int:
     if not reason_code or len(reason_code) > 64:
         raise ValueError("invalid stop reason")
     now = datetime.now(timezone.utc)
-    with engine.begin() as conn:
+    with command_transaction(engine) as conn:
+        lock_paper_control(conn)
         accounts = conn.execute(select(paper_account.c.id).where(
-            paper_account.c.status != "EMERGENCY_STOP").with_for_update()).all()
+            paper_account.c.status != "EMERGENCY_STOP").order_by(
+                paper_account.c.id).with_for_update()).all()
         for row in accounts:
             conn.execute(paper_account.update().where(
                 paper_account.c.id == row.id).values(status="EMERGENCY_STOP"))
+            conn.execute(strategy_run.update().where(
+                strategy_run.c.account_id == row.id,
+                strategy_run.c.state.in_(("RUNNING", "PAUSED", "PAUSED_RECOVERY"))
+            ).values(state="STOPPED", stopped_at=now))
             conn.execute(system_event.insert().values(
                 id=uuid4(), kind="PAPER_STOP", severity="CRITICAL",
                 subject_type="PAPER_ACCOUNT", subject_id=row.id,
                 message_code=reason_code, context_json={"mode": "PAPER"},
                 occurred_at=now))
     return len(accounts)
+
+
+def lock_paper_control(conn) -> None:
+    conn.execute(select(func.pg_advisory_xact_lock(0x54535343,
+                                                   func.hashtext(func.current_schema()))))

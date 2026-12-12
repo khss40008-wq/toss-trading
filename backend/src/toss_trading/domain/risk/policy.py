@@ -63,7 +63,8 @@ def _positive(value: Decimal) -> bool:
 
 
 def assess_order(policy: RiskPolicy | None, market: MarketEvidence,
-                 exposure: OrderExposure, now: datetime) -> RiskDecision:
+                 exposure: OrderExposure, now: datetime, *,
+                 policy_at: datetime | None = None) -> RiskDecision:
     def block(code: str) -> RiskDecision:
         return RiskDecision(False, code)
 
@@ -71,7 +72,7 @@ def assess_order(policy: RiskPolicy | None, market: MarketEvidence,
         return block("ACCOUNT_STOPPED")
     if exposure.recovery_state != "OK":
         return block("RECOVERY_PAUSED")
-    if policy is None or now < policy.enabled_at:
+    if policy is None or (policy_at or now) < policy.enabled_at:
         return block("POLICY_MISSING")
     if (market.source_kind != "SYNTHETIC"
             or market.rights_status != "SYNTHETIC_ONLY"):

@@ -4,7 +4,8 @@ from datetime import datetime, timezone
 from uuid import UUID, uuid4
 
 from sqlalchemy import select
-from sqlalchemy.engine import Engine
+from sqlalchemy.engine import Connection, Engine
+from toss_trading.adapters.persistence.transactions import command_transaction
 
 from toss_trading.adapters.persistence.models import (
     candle, data_source, dataset_version, exchange, instrument, market_session,
@@ -13,10 +14,10 @@ from toss_trading.domain.market.models import MarketDataset
 from toss_trading.domain.market.quality import DataQualityError, validate_dataset
 
 
-def store_synthetic_dataset(engine: Engine, dataset: MarketDataset) -> UUID:
+def store_synthetic_dataset(engine: Engine | Connection, dataset: MarketDataset) -> UUID:
     """Validate before opening a transaction; commit only a complete dataset."""
     validate_dataset(dataset)
-    with engine.begin() as conn:
+    with command_transaction(engine) as conn:
         existing_id = conn.scalar(
             select(dataset_version.c.id).where(dataset_version.c.content_hash == dataset.content_hash)
         )

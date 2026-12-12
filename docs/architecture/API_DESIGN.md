@@ -21,18 +21,18 @@ MVP는 로컬 개인 운용자 1명의 인증된 세션을 사용한다. 초기 
 | `GET /health/live`, `GET /health/ready` | 프로세스 생존·DB 준비 상태. 민감한 상세 제외 | 공개 범위는 배포 시 제한 |
 | `GET /api/v1/session/csrf`, `POST /api/v1/session`, `DELETE /api/v1/session`, `GET /api/v1/session` | 사전 로그인 CSRF 토큰·로컬 로그인·로그아웃·현재 세션 | 비밀번호·세션 토큰 출력/로그 금지. 로그인 뒤 CSRF 토큰 교체 |
 | `GET /api/v1/market/instruments`, `GET /api/v1/market/candles` | 합성 종목·일봉·품질·출처 | 실제 공급자 호출 없음. `interval=1d`만 MVP 허용 |
-| `GET /api/v1/datasets/{id}` | 버전·시드·권리·해시·결측 요약 | 허가 범위 밖 데이터는 반환 거부 |
+| `GET /api/v1/datasets`, `POST /api/v1/datasets`, `GET /api/v1/datasets/{id}` | 합성 데이터 생성과 버전·시드·권리·해시 조회 | 허가 범위 밖 데이터는 반환 거부 |
 | `GET /api/v1/strategies`, `POST /api/v1/strategies` | 지원 전략 종류·전략 정의 등록 | 임의 코드 업로드·실행 없음 |
 | `GET /api/v1/strategies/{id}/versions`, `POST /api/v1/strategies/{id}/versions` | 불변 파라미터 버전 목록/생성 | 스키마 검증·새 버전만 생성 |
 | `POST /api/v1/backtests`, `GET /api/v1/backtests/{id}`, `GET /api/v1/backtests/{id}/trades` | 재현 입력으로 작업 생성, 상태·기본 지표·거래 이력 | POST는 202와 작업 ID, 명시된 버전·비용·시드 필수. 미정의 지표는 사유 표시 |
 | `POST /api/v1/backtests/compare` | 동일 조건의 두 실행 비교 또는 비교 불가 사유 | 기간·통화·데이터·비용 차이를 숨기지 않음 |
-| `GET /api/v1/paper/accounts/{id}`, `GET /api/v1/paper/accounts/{id}/ledger`, `GET /api/v1/paper/accounts/{id}/positions` | 가상 현금·예약·포지션·원장 | 모든 값에 `paper`·평가 시각 표기. 실계좌 조회 없음 |
+| `GET /api/v1/paper/accounts`, `POST /api/v1/paper/accounts`, `GET /api/v1/paper/accounts/{id}`, `GET /api/v1/paper/accounts/{id}/ledger`, `GET /api/v1/paper/accounts/{id}/positions` | 가상 계좌 생성과 현금·예약·포지션·원장 조회 | 합성 Paper 모드만 제공 |
 | `POST /api/v1/paper/runs`, `POST /api/v1/paper/runs/{id}/pause`, `POST /api/v1/paper/runs/{id}/stop`, `POST /api/v1/paper/stop-all` | 가상 전략 시작·일시중지·정지·전체 비상 정지 | 위험 정책·데이터 품질·복구 상태 검사. 정지 명령은 우선 처리 |
 | `GET /api/v1/paper/orders`, `GET /api/v1/paper/orders/{id}`, `POST /api/v1/paper/orders/{id}/cancel` | 가상 주문·체결·사유 조회와 **가상 주문만** 취소 | 외부 주문 호출 없음. 주문 생성은 엔진 내부 명령만 허용 |
 | `GET /api/v1/risk/policies`, `POST /api/v1/risk/policies`, `GET /api/v1/risk/events` | 버전별 가상 위험 한도·차단 기록 | 한도 미설정 시작 거부. 완화 변경은 실행 중 즉시 적용 금지 |
 | `GET /api/v1/system/events`, `GET /api/v1/system/jobs`, `GET /api/v1/system/status` | 장애·감사·작업·복구 상태 | 비밀정보/계좌 원문 제외, 페이지네이션 |
 
-`POST /paper/runs`는 전략 버전·가상 계좌·데이터셋·위험 정책·일정의 ID를 받는다. 데이터/권리/정책을 확인하지 못하면 423과 이유를 반환한다. 백테스트·Paper의 완료 응답에는 코드/전략/데이터/비용 모델 버전과 입력 해시를 포함한다. 사용자는 서로 다른 조건의 결과를 볼 수 있으나 비교 API가 근거 없는 순위를 생성하지 않는다.
+`POST /paper/runs`는 전략 버전·가상 계좌·데이터셋·종목·위험 정책의 ID를 받는다. MVP 일정은 합성 일봉의 이용 가능 시각을 사용한다. 데이터·권리·정책을 확인하지 못하면 423을 반환한다. 새 실행은 계좌의 마지막 평가와 원장 사건 이후부터 처리한다. 백테스트는 코드·전략·데이터·비용 모델 버전과 입력 해시를 기록한다. 비교 API는 조건이 다른 실행의 직접 비교를 거부한다.
 
 `stop-all`을 포함한 상태 변경은 DB 확정 전 성공을 반환하지 않는다. DB 장애 때 API는 503과 불확실 상태를 표시하고 worker는 독립적으로 메모리 안전 정지를 건다. 프로세스가 재시작되면 기본 `PAUSED_RECOVERY`에서 원장 대조와 관리자 확인을 기다린다.
 

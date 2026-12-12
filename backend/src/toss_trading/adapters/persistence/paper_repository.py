@@ -261,12 +261,14 @@ def replay_account(engine: Engine, account_id: UUID) -> AccountSnapshot:
         return _replay_account(conn, account)
 
 
-def _locked_account(conn: Connection, account_id: UUID):
+def _locked_account(conn: Connection, account_id: UUID, *, allow_stopped: bool = False):
     account = conn.execute(select(paper_account).where(
         paper_account.c.id == account_id).with_for_update()).one_or_none()
     if account is None:
         raise ValueError("paper account missing")
-    if account.status != "READY" or account.recovery_state != "OK":
+    statuses = {"READY", "EMERGENCY_STOP"} if allow_stopped else {"READY"}
+    recovery_states = {"OK", "PAUSED_RECOVERY"} if allow_stopped else {"OK"}
+    if account.status not in statuses or account.recovery_state not in recovery_states:
         raise PaperCommandBlocked("paper account is not ready")
     try:
         snapshot = _replay_account(conn, account)
@@ -495,7 +497,7 @@ def _update_position(conn: Connection, account_id: UUID, instrument_id: UUID,
 
 
 @_fixed_decimal
-def cancel_paper_order(engine: Engine, *, order_id: UUID,
+def cancel_paper_order(engine: Engine | Connection, *, order_id: UUID,
                        cancelled_at: datetime) -> None:
     _close_paper_order(engine, order_id=order_id, at=cancelled_at, operation="CANCEL")
 
@@ -506,16 +508,16 @@ def expire_paper_order(engine: Engine, *, order_id: UUID,
     _close_paper_order(engine, order_id=order_id, at=expired_at, operation="EXPIRE")
 
 
-def _close_paper_order(engine: Engine, *, order_id: UUID,
+def _close_paper_order(engine: Engine | Connection, *, order_id: UUID,
                        at: datetime, operation: str) -> None:
     if at.tzinfo is None:
         raise ValueError("close time must be aware")
     fault = None
-    with engine.begin() as conn:
+    with command_transaction(engine) as conn:
         account_id = conn.scalar(select(paper_order.c.account_id).where(paper_order.c.id == order_id))
         if account_id is None:
             raise ValueError("paper order missing")
-        account, snapshot, fault = _locked_account(conn, account_id)
+        account, snapshot, fault = _locked_account(conn, account_id, allow_stopped=True)
         if fault is None:
             row = conn.execute(select(paper_order).where(
                 paper_order.c.id == order_id).with_for_update()).one()
