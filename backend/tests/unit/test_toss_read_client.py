@@ -1,5 +1,6 @@
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
+from datetime import date
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
@@ -150,3 +151,21 @@ def test_rate_limit_prevents_followup_until_retry_after():
     assert blocked.value.retry_after is None
     now[0] = 10
     assert adapter.accounts() == []
+
+
+def test_order_and_fill_history_uses_get_only_and_validates_account():
+    transport = Transport(token(), (200, {"result": {"orders": []}}),
+                          (200, {"result": {"filledQuantity": "2"}}))
+    adapter = client(transport)
+    with pytest.raises(ValueError):
+        adapter.order_detail(1, "opaque/cancel")
+    with pytest.raises(ValueError):
+        adapter.order_detail(None, "opaque-id")
+    assert not transport.calls
+    day = date(2026, 3, 25)
+    adapter.orders(9, group="CLOSED", first_day=day, last_day=day, cursor="a+b")
+    detail = adapter.order_detail(9, "opaque-id")
+    assert detail["filledQuantity"] == "2"
+    assert transport.calls[-1][:2] == ("GET", "/api/v1/orders/opaque-id")
+    assert transport.calls[-1][2]["X-Tossinvest-Account"] == "9"
+    assert parse_qs(urlsplit(transport.calls[-2][1]).query)["cursor"] == ["a+b"]

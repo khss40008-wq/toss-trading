@@ -19,7 +19,10 @@ _READ = frozenset({
     "/api/v1/accounts", "/api/v1/holdings", "/api/v1/buying-power",
     "/api/v1/stocks/all", "/api/v1/prices", "/api/v1/candles",
     "/api/v1/market-calendar/KR",
+    "/api/v1/orders",
 })
+_ACCOUNT_READS = frozenset({"/api/v1/holdings", "/api/v1/buying-power", "/api/v1/orders"})
+_ORDER_DETAIL = re.compile(r"/api/v1/orders/[A-Za-z0-9_-]{1,256}")
 _BODY_LIMIT = 8 * 1024 * 1024
 Transport = Callable[[str, str, dict[str, str], bytes | None], tuple[int, object]]
 
@@ -49,7 +52,7 @@ class Credentials:
 
 def _https(method: str, target: str, headers: dict[str, str], body: bytes | None) -> tuple[int, object]:
     path = target.partition("?")[0]
-    if not ((method == "POST" and target == _TOKEN) or (method == "GET" and path in _READ)):
+    if not ((method == "POST" and target == _TOKEN) or (method == "GET" and _read_allowed(path))):
         raise BrokerError("TOSS_ROUTE_BLOCKED")
     connection = http.client.HTTPSConnection(_HOST, timeout=8)
     try:
@@ -70,6 +73,10 @@ def _https(method: str, target: str, headers: dict[str, str], body: bytes | None
     finally:
         connection.close()
     raise BrokerError("TOSS_TRANSPORT_UNAVAILABLE")
+
+
+def _read_allowed(path: str) -> bool:
+    return path in _READ or _ORDER_DETAIL.fullmatch(path) is not None
 
 
 def _retry_delay(value: str | None) -> float:
@@ -152,10 +159,10 @@ class TossReadClient:
 
     def _get(self, path: str, result_type: type, query: dict[str, str] | None = None,
              account_seq: int | None = None):
-        if path not in _READ:
+        if not _read_allowed(path):
             raise BrokerError("TOSS_ROUTE_BLOCKED")
         headers = {"Accept": "application/json"}
-        if path in {"/api/v1/holdings", "/api/v1/buying-power"}:
+        if path in _ACCOUNT_READS or _ORDER_DETAIL.fullmatch(path):
             if type(account_seq) is not int or not 0 < account_seq < 2**63:
                 raise ValueError("invalid Toss account sequence")
             headers["X-Tossinvest-Account"] = str(account_seq)
@@ -212,6 +219,25 @@ class TossReadClient:
         if type(session_date) is not date:
             raise ValueError("invalid calendar date")
         return self._get("/api/v1/market-calendar/KR", dict, {"date": session_date.isoformat()})
+
+    def order_detail(self, account_seq: int, broker_order_id: str) -> dict:
+        if not isinstance(broker_order_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,256}", broker_order_id):
+            raise ValueError("invalid Toss order ID")
+        return self._get(f"/api/v1/orders/{broker_order_id}", dict, account_seq=account_seq)
+
+    def orders(self, account_seq: int, *, group: str, first_day: date, last_day: date,
+               cursor: str | None = None) -> dict:
+        if (group not in {"OPEN", "CLOSED"} or type(first_day) is not date or type(last_day) is not date
+                or not 0 <= (last_day - first_day).days <= 30):
+            raise ValueError("invalid Toss order search window")
+        query = {"status": group, "from": first_day.isoformat(), "to": last_day.isoformat()}
+        if group == "CLOSED":
+            query["limit"] = "100"
+        if cursor is not None:
+            if group != "CLOSED" or not isinstance(cursor, str) or not 1 <= len(cursor) <= 1024:
+                raise ValueError("invalid Toss order cursor")
+            query["cursor"] = cursor
+        return self._get("/api/v1/orders", dict, query, account_seq)
 
 
 def _check_symbol(symbol: str) -> None:
