@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Backtests, Dashboard, Strategies } from "../features/research";
 import { Operations, Paper } from "../features/paper";
 import { TossPaper } from "../features/tossPaper";
+import { TossAccounts } from "../features/tossAccounts";
 import { ApiError, command, login, request } from "../shared/api";
 import type { Dataset, Instrument, Page, Session, Strategy } from "../shared/api";
 import { Field, Form, picked } from "../shared/ui";
@@ -13,6 +14,7 @@ const pages = [
   { id: "backtests", label: "백테스트", title: "백테스트와 비교", view: Backtests },
   { id: "paper", label: "모의매매", title: "Paper 운용", view: Paper },
   { id: "toss-paper", label: "실제 시세", title: "토스증권 시세", view: TossPaper },
+  { id: "toss-accounts", label: "실계좌 조회", title: "실계좌 보유 종목", view: TossAccounts },
   { id: "operations", label: "운영", title: "운영과 안전", view: Operations },
 ] as const;
 
@@ -39,6 +41,8 @@ function Workbench({ session, logout }: { session: Session & { csrf_token: strin
     return () => window.removeEventListener("hashchange", update);
   }, []);
   const View = page.view;
+  const mode = page.id === "toss-accounts" ? "토스증권 · 읽기 전용" : page.id === "toss-paper" ? "실제 시세 · Paper 미리보기" : "합성 데이터 · Paper";
+  const subtitle = page.id === "toss-accounts" ? "보유 종목과 매수 가능 금액" : page.id === "toss-paper" ? "국내 주식 현재가" : "국내 일봉 시뮬레이션 · 원화 · KST";
   return <>
     <a className="skip" href="#main-content" onClick={(event) => {
       event.preventDefault();
@@ -48,10 +52,10 @@ function Workbench({ session, logout }: { session: Session & { csrf_token: strin
       <Brand />
       <nav aria-label="관리 메뉴">{pages.map((entry) => <a href={`#${entry.id}`} key={entry.id}
         aria-current={page.id === entry.id ? "page" : undefined}><span className="nav-dot" />{entry.label}</a>)}</nav>
-      <div className="sidebar-foot"><span className="mode-dot" />{page.id === "toss-paper" ? "토스증권 · Paper" : "합성 데이터 전용"}</div>
+      <div className="sidebar-foot"><span className="mode-dot" />{mode}</div>
     </aside>
     <div className="workspace">
-      <div className="topbar"><span className="mode">{page.id === "toss-paper" ? "실제 시세 · Paper 미리보기" : "합성 데이터 · Paper"}</span>
+      <div className="topbar"><span className="mode">{mode}</span>
         <div className="actions"><span className="username">{session.username}</span>
           <button type="button" className="secondary" disabled={leaving} onClick={async () => {
             setLeaving(true);
@@ -62,7 +66,7 @@ function Workbench({ session, logout }: { session: Session & { csrf_token: strin
       </div>
       <main id="main-content" tabIndex={-1}>
         <header className="page-title"><h1>{page.title}</h1>
-          <p>{page.id === "toss-paper" ? "국내 주식 현재가" : "국내 일봉 시뮬레이션"} <span>·</span> 원화 <span>·</span> KST</p></header>
+          <p>{subtitle}</p></header>
         {(error || instruments.error || strategies.error || datasets.error) &&
           <p className="error" role="alert">{error || instruments.error || strategies.error || datasets.error}</p>}
         <View key={page.id} token={session.csrf_token} strategies={strategies.data?.items ?? []}

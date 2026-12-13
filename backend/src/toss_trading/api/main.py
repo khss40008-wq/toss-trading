@@ -18,6 +18,7 @@ from toss_trading.api.routes.market import install_market_routes
 from toss_trading.api.routes.operations import install_operations_routes
 from toss_trading.api.routes.paper import install_paper_routes
 from toss_trading.api.routes.strategies import install_strategy_routes
+from toss_trading.api.routes.toss_accounts import install_toss_account_routes
 from toss_trading.api.routes.toss_paper import install_toss_paper_routes
 from toss_trading.application.settings import Settings, load_settings
 from toss_trading.application.toss_paper import TossPaperPreview
@@ -83,6 +84,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     install_operations_routes(router, engine)
     install_paper_routes(router, engine)
     credentials = settings.toss_paper_credentials
-    install_toss_paper_routes(router, engine, TossPaperPreview(TossReadClient(credentials)) if credentials else None)
+    toss = TossReadClient(credentials) if credentials else None
+    install_toss_paper_routes(router, engine, TossPaperPreview(toss) if toss else None)
+    install_toss_account_routes(router, toss)
     app.include_router(router)
     return app

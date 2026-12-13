@@ -37,8 +37,11 @@ def test_toss_paper_requires_admin_and_csrf_and_returns_only_preview(migrated_sc
     settings = Settings(engine.url, origin, False, Credentials("fake-id", "fake-secret"))
     with TestClient(main.create_app(settings)) as client:
         url = "/api/v1/toss-paper"
+        accounts_url = "/api/v1/toss-accounts"
         body = {"symbol": "005930", "side": "BUY", "limit_price": "70000"}
         assert client.get(url).status_code == 401
+        assert client.get(accounts_url).status_code == 401
+        assert client.post(f"{accounts_url}/overview", json={}).status_code == 401
         assert client.post(f"{url}/preview", json=body).status_code == 401
         pre = client.get("/api/v1/session/csrf").json()["csrf_token"]
         login = client.post("/api/v1/session", headers={"Origin": origin, "X-CSRF-Token": pre},
@@ -46,6 +49,8 @@ def test_toss_paper_requires_admin_and_csrf_and_returns_only_preview(migrated_sc
         status = client.get(url)
         assert status.json() == {"enabled": True}
         assert status.headers["Cache-Control"] == "no-store"
+        assert client.get(accounts_url).json() == {"enabled": True}
+        assert client.post(f"{accounts_url}/overview", json={}).status_code == 403
         assert client.post(f"{url}/preview", json=body).status_code == 403
         headers = {"Origin": origin, "X-CSRF-Token": login.json()["csrf_token"]}
         assert client.post(f"{url}/preview", headers=headers, json={**body, "account_seq": 1}).status_code == 422
