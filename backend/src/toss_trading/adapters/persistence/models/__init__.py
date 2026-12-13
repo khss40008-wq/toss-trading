@@ -1,7 +1,7 @@
 """SQLAlchemy Core models with isolated synthetic and broker data."""
 
 from sqlalchemy import (
-    Boolean, CheckConstraint, Column, Date, DateTime, ForeignKey, ForeignKeyConstraint, Index,
+    BigInteger, Boolean, CheckConstraint, Column, Date, DateTime, ForeignKey, ForeignKeyConstraint, Index,
     Integer, JSON, MetaData, Numeric, String, Table, UniqueConstraint,
     text,
 )
@@ -43,6 +43,20 @@ toss_daily_snapshot = Table(
     UniqueConstraint("capture_hash", name="uq_toss_daily_capture"),
     CheckConstraint("retention_until > collected_at", name="toss_daily_retention"),
 )
+
+toss_submission = Table(
+    "toss_submission", metadata,
+    Column("account_seq", BigInteger, primary_key=True),
+    Column("client_order_id", String(36), primary_key=True),
+    string("request_hash", 64), string("state", 16), string("broker_order_id", 256, True),
+    CheckConstraint("account_seq > 0 AND client_order_id ~ '^[A-Za-z0-9_-]{1,36}$' "
+                    "AND request_hash ~ '^[a-f0-9]{64}$'", name="toss_submission_identity"),
+    CheckConstraint("(state IN ('PREPARED', 'SENDING', 'UNKNOWN') AND broker_order_id IS NULL) "
+                    "OR (state = 'ACKNOWLEDGED' AND broker_order_id IS NOT NULL "
+                    "AND broker_order_id ~ '^[A-Za-z0-9_-]+$')", name="toss_submission_state"),
+)
+Index("uq_toss_submission_active_account", toss_submission.c.account_seq, unique=True,
+      postgresql_where=text("state IN ('SENDING', 'UNKNOWN')"))
 
 data_source = Table(
     "data_source", metadata, uid(True), string("kind", 32), string("name"),
