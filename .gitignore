@@ -2,12 +2,43 @@
 .env
 .env.*
 !.env.example
+.envrc
+/.aws/
+/.codex/config.toml
+/.codex/auth.json
+/.agents/skills/
+/skills-lock.json
+/.playwright-mcp/
+/.ssh/
+id_rsa
+id_dsa
+id_ecdsa
+id_ed25519
+id_*_sk
 *.pem
 *.key
 *.p12
 *.pfx
+*.ppk
+*.kdbx
+.netrc
+.pgpass
+.pg_service.conf
 *token*.json
 *secret*.json
+
+# 운영 산출물과 DB 백업
+logs/
+*.log
+backups/
+*.backup
+*.bak
+*.dump
+*.sql.gz
+*.sql.zst
+*.pgdump
+*.sqlite
+*.sqlite3
 
 # 생성물
 __pycache__/
