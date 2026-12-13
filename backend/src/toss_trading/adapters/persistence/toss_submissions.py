@@ -1,5 +1,7 @@
 """Durable order identity and recovery. No broker transport is used here."""
 
+from typing import Callable
+
 from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.engine import Connection, Engine, Row
@@ -23,8 +25,10 @@ class TossSubmissionJournal:
             ).on_conflict_do_nothing(index_elements=["account_seq", "client_order_id"]))
             return self._lock(conn, identity)
 
-    def begin_send(self, identity: Submission, *, expected_acknowledgements: int | None = None) -> Submission:
+    def begin_send(self, identity: Submission, *, expected_acknowledgements: int | None = None,
+                   pre_dispatch: Callable[[], None] | None = None) -> Submission:
         """Return only after the exclusive SENDING state has been committed."""
+        blocked = None
         try:
             with self._engine.begin() as conn:
                 if expected_acknowledgements is not None:
@@ -36,12 +40,20 @@ class TossSubmissionJournal:
                 if (expected_acknowledgements is not None
                         and self._acknowledged_count(conn, identity.account_seq) != expected_acknowledgements):
                     raise SubmissionBlocked("account evidence predates a broker acknowledgement")
-                return active
+                if pre_dispatch is not None:
+                    try:
+                        pre_dispatch()
+                    except Exception as error:
+                        blocked = error
+                        self._persist(conn, active, active.abort_before_dispatch())
         except IntegrityError as error:
             if getattr(getattr(error.orig, "diag", None), "constraint_name", None) == (
                     "uq_toss_submission_active_account"):
                 raise SubmissionBlocked("account has an unresolved submission") from None
             raise
+        if blocked is not None:
+            raise blocked
+        return active
 
     def recover_account(self, account_seq: int) -> Submission | None:
         return self._unresolved(account_seq, recover=True)

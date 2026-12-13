@@ -14,7 +14,12 @@ from toss_trading.adapters.toss.order_adapter import (
     limit_order_fields,
 )
 from toss_trading.adapters.toss.read_client import BrokerError, TossReadClient, Transport, _exchange
-from toss_trading.domain.risk.dry_run import AccountEvidence, LimitIntent, RiskLimits, TradingWindow, prepare_dry_run
+from toss_trading.domain.risk.dry_run import (
+    AccountEvidence, DryRunBlocked, LimitIntent, RiskLimits, TradingWindow, prepare_dry_run,
+)
+from toss_trading.domain.risk.execution_reconciliation import (
+    ExecutionCheck, LedgerExecution, OrderReference, reconcile_execution,
+)
 from toss_trading.domain.risk.submission import Submission, SubmissionBlocked, SubmissionState
 
 _MUTATION = re.compile(r"/api/v1/orders(?:/[A-Za-z0-9_-]{1,256}/(?:modify|cancel))?")
@@ -127,6 +132,13 @@ class TossLiveOrders:
         self._verify_open_order(source)
         return self._dispatch(_mutation(source.intent, "cancel", source.broker_order_id), authorize, source=source)
 
+    def reconcile(self, source: ManagedOrder, ledger: tuple[LedgerExecution, ...]) -> ExecutionCheck:
+        report = self._read_owned_order(source)
+        intent = source.intent
+        return reconcile_execution(OrderReference(source.broker_order_id, intent.symbol, intent.side,
+                                                  intent.quantity, intent.limit_price),
+                                   report, ledger)
+
     @staticmethod
     def _scope(intent: LimitIntent) -> tuple:
         return intent.account_seq, intent.strategy_fingerprint, intent.symbol, intent.side
@@ -148,7 +160,7 @@ class TossLiveOrders:
             raise OrderBlocked("TOSS_ORDER_SCOPE_MISMATCH")
         return now
 
-    def _verify_open_order(self, source: ManagedOrder) -> None:
+    def _read_owned_order(self, source: ManagedOrder) -> dict:
         intent = source.intent
         if not _match(_ORDER_ID, source.broker_order_id):
             raise OrderBlocked("TOSS_INVALID_BROKER_ORDER_ID")
@@ -164,6 +176,10 @@ class TossLiveOrders:
         if (report.get("orderId"), report.get("symbol"), report.get("side"), report.get("orderType"),
                 report.get("currency")) != (source.broker_order_id, intent.symbol, intent.side, "LIMIT", "KRW"):
             raise OrderBlocked("TOSS_ORDER_LOOKUP_MISMATCH")
+        return report
+
+    def _verify_open_order(self, source: ManagedOrder) -> None:
+        report = self._read_owned_order(source)
         status = report.get("status")
         if not isinstance(status, str) or status not in _OPEN_ORDER:
             raise OrderBlocked("TOSS_ORDER_NOT_OPEN")
@@ -184,11 +200,19 @@ class TossLiveOrders:
         if command.body is not None:
             headers["Content-Type"] = "application/json"
         authorize()
-        self._journal.begin_send(identity, expected_acknowledgements=expected)
+
+        def final_check():
+            try:
+                if source is not None:
+                    self._verify_open_order(source)
+                authorize()
+            except (OrderBlocked, DryRunBlocked, BrokerError):
+                raise
+            except Exception:
+                raise OrderBlocked("TOSS_PRE_DISPATCH_CHECK_FAILED") from None
+
+        self._journal.begin_send(identity, expected_acknowledgements=expected, pre_dispatch=final_check)
         try:
-            if source is not None:
-                self._verify_open_order(source)
-            authorize()
             status, reply = self._transport("POST", command.path, headers, command.body)
             result = reply.get("result") if status == 200 and isinstance(reply, dict) and "error" not in reply else None
             if not isinstance(result, dict) or not _match(_ORDER_ID, result.get("orderId")):

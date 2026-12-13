@@ -52,6 +52,18 @@ def test_only_safe_get_retries_once_after_401():
     assert transport.calls[-1][2]["Authorization"] == "Bearer second"
 
 
+def test_domestic_sellable_quantity_is_account_scoped_and_integer():
+    transport = Transport(token(), (200, {"result": {"sellableQuantity": "12.0"}}),
+                          (200, {"result": {"sellableQuantity": "1.5"}}))
+    adapter = client(transport)
+    assert adapter.domestic_sellable_quantity(7, "005930") == 12
+    method, path, headers, body = transport.calls[-1]
+    assert (method, path, body) == ("GET", "/api/v1/sellable-quantity?symbol=005930", None)
+    assert headers["X-Tossinvest-Account"] == "7"
+    with pytest.raises(BrokerError, match="TOSS_INVALID_SELLABLE_QUANTITY"):
+        adapter.domestic_sellable_quantity(7, "005930")
+
+
 def test_concurrent_reads_share_token_and_expiry_uses_monotonic_clock():
     now = [0.0]
     replies = [(200, {"result": []})] * 8

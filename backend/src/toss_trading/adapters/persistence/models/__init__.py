@@ -51,7 +51,7 @@ toss_submission = Table(
     string("request_hash", 64), string("state", 16), string("broker_order_id", 256, True),
     CheckConstraint("account_seq > 0 AND client_order_id ~ '^[A-Za-z0-9_-]{1,36}$' "
                     "AND request_hash ~ '^[a-f0-9]{64}$'", name="toss_submission_identity"),
-    CheckConstraint("(state IN ('PREPARED', 'SENDING', 'UNKNOWN') AND broker_order_id IS NULL) "
+    CheckConstraint("(state IN ('PREPARED', 'SENDING', 'UNKNOWN', 'NOT_SENT') AND broker_order_id IS NULL) "
                     "OR (state = 'ACKNOWLEDGED' AND broker_order_id IS NOT NULL "
                     "AND broker_order_id ~ '^[A-Za-z0-9_-]+$')", name="toss_submission_state"),
 )

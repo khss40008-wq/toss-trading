@@ -16,12 +16,13 @@ from urllib.parse import urlencode
 _HOST = "openapi.tossinvest.com"
 _TOKEN = "/oauth2/token"
 _READ = frozenset({
-    "/api/v1/accounts", "/api/v1/holdings", "/api/v1/buying-power",
+    "/api/v1/accounts", "/api/v1/holdings", "/api/v1/buying-power", "/api/v1/sellable-quantity",
     "/api/v1/stocks/all", "/api/v1/prices", "/api/v1/candles",
     "/api/v1/market-calendar/KR",
     "/api/v1/orders",
 })
-_ACCOUNT_READS = frozenset({"/api/v1/holdings", "/api/v1/buying-power", "/api/v1/orders"})
+_ACCOUNT_READS = frozenset({"/api/v1/holdings", "/api/v1/buying-power", "/api/v1/orders",
+                            "/api/v1/sellable-quantity"})
 _ORDER_DETAIL = re.compile(r"/api/v1/orders/[A-Za-z0-9_-]{1,256}")
 _BODY_LIMIT = 8 * 1024 * 1024
 Transport = Callable[[str, str, dict[str, str], bytes | None], tuple[int, object]]
@@ -196,6 +197,17 @@ class TossReadClient:
 
     def buying_power_krw(self, account_seq: int) -> dict:
         return self._get("/api/v1/buying-power", dict, {"currency": "KRW"}, account_seq)
+
+    def domestic_sellable_quantity(self, account_seq: int, symbol: str) -> int:
+        _check_symbol(symbol)
+        result = self._get("/api/v1/sellable-quantity", dict, {"symbol": symbol}, account_seq)
+        raw = result.get("sellableQuantity")
+        if not isinstance(raw, str) or re.fullmatch(r"[0-9]{1,10}(?:\.0{1,8})?", raw) is None:
+            raise BrokerError("TOSS_INVALID_SELLABLE_QUANTITY")
+        quantity = int(raw.partition(".")[0])
+        if quantity >= 2**31:
+            raise BrokerError("TOSS_INVALID_SELLABLE_QUANTITY")
+        return quantity
 
     def domestic_stocks(self, market: str) -> list:
         if market not in {"KOSPI", "KOSDAQ"}:

@@ -8,6 +8,7 @@ import re
 class SubmissionState(StrEnum):
     PREPARED = "PREPARED"
     SENDING = "SENDING"
+    NOT_SENT = "NOT_SENT"
     UNKNOWN = "UNKNOWN"
     ACKNOWLEDGED = "ACKNOWLEDGED"
 
@@ -48,6 +49,11 @@ class Submission:
         if self.state is SubmissionState.SENDING:
             return replace(self, state=SubmissionState.UNKNOWN)
         return self
+
+    def abort_before_dispatch(self) -> "Submission":
+        if self.state is not SubmissionState.SENDING:
+            raise SubmissionBlocked("submission cannot be closed as not sent")
+        return replace(self, state=SubmissionState.NOT_SENT)
 
     def acknowledge(self, *, account_seq: int, client_order_id: str, request_hash: str,
                     broker_order_id: str) -> "Submission":
