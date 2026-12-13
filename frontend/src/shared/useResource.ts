@@ -2,26 +2,24 @@ import { useEffect, useState } from "react";
 import { request } from "./api";
 
 export function useResource<T>(path: string | null, revision = 0, poll = 0) {
-  const [data, setData] = useState<T>();
-  const [error, setError] = useState("");
+  const [result, setResult] = useState<{ path: string; revision: number; data?: T; error: string }>();
   useEffect(() => {
-    if (!path) {
-      setData(undefined);
-      setError("");
-      return;
-    }
+    if (!path) return;
+    const activePath = path;
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout>;
-    setData(undefined);
     async function load() {
       try {
-        const result = await request<T>(path!, { signal: controller.signal });
+        const data = await request<T>(activePath, { signal: controller.signal });
         if (!controller.signal.aborted) {
-          setData(result);
-          setError("");
+          setResult({ path: activePath, revision, data, error: "" });
         }
       } catch (problem) {
-        if (!controller.signal.aborted) setError(problem instanceof Error ? problem.message : "조회에 실패했습니다.");
+        if (!controller.signal.aborted) setResult((previous) => ({
+          path: activePath, revision,
+          data: previous?.path === activePath && previous.revision === revision ? previous.data : undefined,
+          error: problem instanceof Error ? problem.message : "조회에 실패했습니다.",
+        }));
       }
       if (poll && !controller.signal.aborted) timer = setTimeout(load, poll);
     }
@@ -31,5 +29,6 @@ export function useResource<T>(path: string | null, revision = 0, poll = 0) {
       clearTimeout(timer);
     };
   }, [path, revision, poll]);
-  return { data, error };
+  return result?.path === path && result.revision === revision
+    ? { data: result.data, error: result.error } : { data: undefined, error: "" };
 }

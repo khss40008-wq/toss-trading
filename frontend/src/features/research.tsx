@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { command, decimalText, krTime, request } from "../shared/api";
-import type { Backtest, Candle, Dataset, Instrument, Job, Page, Strategy, Trade, Version } from "../shared/api";
+import type { Backtest, Dataset, Instrument, Job, Page, Strategy, Trade, Version } from "../shared/api";
 import { Field, Form, MarketChart, Panel, Select, Table, picked } from "../shared/ui";
 import { useResource } from "../shared/useResource";
 
@@ -17,44 +17,6 @@ const options = (strategies: Strategy[]) => strategies.map((item) => ({ id: item
 const dataOptions = (sets: Dataset[]) => sets.map((item) => ({ id: item.id, text: `시드 ${item.seed} · ${item.content_hash.slice(0, 8)}` }));
 const symbols = (items: Instrument[]) => items.map((item) => ({ id: item.id, text: item.symbol }));
 const versionOptions = (items: Version[]) => items.map((item) => ({ id: item.id, text: `버전 ${item.version} · ${item.parameters_json.short_window}/${item.parameters_json.long_window}일` }));
-
-export function Dashboard(props: Workspace) {
-  const [dataset, setDataset] = useState("");
-  const [instrument, setInstrument] = useState("");
-  const activeDataset = dataset || props.datasets[0]?.id || "";
-  const activeInstrument = instrument || props.instruments[0]?.id || "";
-  const result = useResource<Page<Candle>>(activeDataset && activeInstrument
-    ? `/market/candles?dataset_version_id=${activeDataset}&instrument_id=${activeInstrument}&limit=200` : null, props.revision);
-  return <div className="stack">
-    <div className="metrics">
-      <article><span>합성 데이터셋</span><strong>{props.datasets.length}</strong><small>등록된 표본</small></article>
-      <article><span>등록 전략</span><strong>{props.strategies.length}</strong><small>국내 일봉 이동평균</small></article>
-      <article><span>합성 종목</span><strong>{props.instruments.length}</strong><small>KRX 형식 · KRW</small></article>
-    </div>
-    <Panel title="합성 시장" note="국내 일봉 · 원화 · 한국 표준시">
-      <div className="filters"><Select name="dataset" options={dataOptions(props.datasets)} label="데이터셋" value={activeDataset} onChange={setDataset} />
-        <Select name="instrument" options={symbols(props.instruments)} label="종목" value={activeInstrument} onChange={setInstrument} /></div>
-      {result.error && <p role="alert" className="error">{result.error}</p>}
-      <MarketChart candles={result.data?.items} label="합성 일봉 가격 차트" />
-    </Panel>
-    <Panel title="합성 데이터 생성">
-      <Form label="데이터 생성" submit={async (data) => {
-        const created = await command<{ id: string }>("/datasets", props.token, {
-          start: picked(data, "start"), seed: Number(picked(data, "seed")),
-          sessions: Number(picked(data, "sessions")), symbols: [picked(data, "symbol")],
-        });
-        setDataset(created.id);
-        props.refresh();
-        return "합성 데이터셋을 생성했습니다.";
-      }}>
-        <Field label="시작일"><input name="start" type="date" required defaultValue="2026-01-05" /></Field>
-        <Field label="시드"><input name="seed" type="number" required defaultValue="17" min="0" /></Field>
-        <Field label="거래일 수"><input name="sessions" type="number" required defaultValue="90" min="2" max="500" /></Field>
-        <Field label="합성 종목 코드"><input name="symbol" required defaultValue="SYN001" pattern="SYN[A-Za-z0-9_\-]+" /></Field>
-      </Form>
-    </Panel>
-  </div>;
-}
 
 export function Strategies(props: Workspace) {
   const [strategy, setStrategy] = useState("");

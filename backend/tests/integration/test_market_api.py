@@ -32,6 +32,9 @@ def test_market_reads_require_admin_and_paginate_synthetic_candles(migrated_sche
                            json={"username": "admin", "password": password}).status_code == 200
         items = client.get(instruments_url).json()["items"]
         assert items[0]["data_mode"] == "synthetic"
+        listed_dataset = next(item for item in client.get("/api/v1/datasets").json()["items"]
+                              if item["id"] == str(dataset_id))
+        assert listed_dataset["symbols"] == ["SYN001"]
         params = {"dataset_version_id": str(dataset_id), "instrument_id": items[0]["id"], "limit": 1}
         url = "/api/v1/market/candles"
         first = client.get(url, params=params)

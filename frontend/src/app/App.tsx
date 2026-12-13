@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { Backtests, Dashboard, Strategies } from "../features/research";
+import { Backtests, Strategies } from "../features/research";
+import { Terminal } from "../features/terminal";
 import { Operations, Paper } from "../features/paper";
 import { TossPaper } from "../features/tossPaper";
 import { TossAccounts } from "../features/tossAccounts";
@@ -10,7 +11,7 @@ import { Field, Form, picked } from "../shared/ui";
 import { useResource } from "../shared/useResource";
 
 const pages = [
-  { id: "dashboard", label: "대시보드", title: "시장 대시보드", view: Dashboard },
+  { id: "dashboard", label: "터미널", title: "거래 터미널", view: Terminal },
   { id: "strategies", label: "전략", title: "전략 연구소", view: Strategies },
   { id: "backtests", label: "백테스트", title: "백테스트와 비교", view: Backtests },
   { id: "paper", label: "모의매매", title: "Paper 운용", view: Paper },
@@ -19,6 +20,7 @@ const pages = [
   { id: "toss-manual", label: "실주문", title: "수동 실주문", view: TossManual },
   { id: "operations", label: "운영", title: "운영과 안전", view: Operations },
 ] as const;
+const mobilePages = new Set<string>(["dashboard", "paper", "toss-paper", "toss-accounts"]);
 
 function currentPage() {
   return pages.find((page) => page.id === location.hash.slice(1)) ?? pages[0];
@@ -26,7 +28,7 @@ function currentPage() {
 
 function Brand() {
   return <div className="brand"><span className="brand-mark" aria-hidden="true"><i /><i /><i /></span>
-    <div><strong>시장 연구소</strong><small>합성 투자 워크벤치</small></div></div>;
+    <strong>Toss Trading</strong></div>;
 }
 
 function Workbench({ session, logout }: { session: Session & { csrf_token: string }; logout: () => Promise<void> }) {
@@ -38,37 +40,47 @@ function Workbench({ session, logout }: { session: Session & { csrf_token: strin
   const strategies = useResource<Page<Strategy>>("/strategies?limit=200", revision);
   const datasets = useResource<Page<Dataset>>("/datasets?limit=200", revision);
   useEffect(() => {
-    const update = () => setPage(currentPage());
+    const update = () => {
+      setPage(currentPage());
+      window.scrollTo(0, 0);
+    };
     window.addEventListener("hashchange", update);
     return () => window.removeEventListener("hashchange", update);
   }, []);
   const View = page.view;
   const mode = page.id === "toss-manual" ? "Live · 수동 주문" : page.id === "toss-accounts" ? "토스증권 · 읽기 전용" : page.id === "toss-paper" ? "실제 시세 · Paper 미리보기" : "합성 데이터 · Paper";
   const subtitle = page.id === "toss-manual" ? "국내 지정가 매수·매도" : page.id === "toss-accounts" ? "보유 종목과 매수 가능 금액" : page.id === "toss-paper" ? "국내 주식 현재가" : "국내 일봉 시뮬레이션 · 원화 · KST";
-  return <>
+  return <div className="app-shell">
     <a className="skip" href="#main-content" onClick={(event) => {
       event.preventDefault();
       document.getElementById("main-content")?.focus();
     }}>본문 바로가기</a>
-    <aside className="sidebar">
-      <Brand />
-      <nav aria-label="관리 메뉴">{pages.map((entry) => <a href={`#${entry.id}`} key={entry.id}
-        aria-current={page.id === entry.id ? "page" : undefined}><span className="nav-dot" />{entry.label}</a>)}</nav>
-      <div className="sidebar-foot"><span className="mode-dot" />{mode}</div>
-    </aside>
-    <div className="workspace">
-      <div className="topbar"><span className="mode">{mode}</span>
-        <div className="actions"><span className="username">{session.username}</span>
-          <button type="button" className="secondary" disabled={leaving} onClick={async () => {
+    <header className="terminal-nav">
+      <div className="topbar"><a className="home-link" href="#dashboard" aria-label="거래 터미널 홈"><Brand /></a>
+        <div className="top-controls"><span className="username">{session.username}</span>
+          <button type="button" className="secondary logout" disabled={leaving} onClick={async () => {
             setLeaving(true);
             try { await logout(); } catch (problem) {
               setError(problem instanceof Error ? problem.message : "로그아웃을 확인하지 못했습니다.");
             } finally { setLeaving(false); }
-          }}>로그아웃</button></div>
+          }}>로그아웃</button>
+          <a className="emergency-link" href="#operations">긴급 정지</a></div>
       </div>
-      <main id="main-content" tabIndex={-1}>
-        <header className="page-title"><h1>{page.title}</h1>
-          <p>{subtitle}</p></header>
+      <div className="nav-row">
+        <nav aria-label="관리 메뉴">{pages.map((entry) => <a href={`#${entry.id}`} key={entry.id}
+          className={mobilePages.has(entry.id) ? "nav-primary" : undefined}
+          aria-current={page.id === entry.id ? "page" : undefined}>{entry.label}</a>)}</nav>
+        <details className="nav-more"><summary>더 보기</summary>
+          <div aria-label="추가 메뉴">{pages.filter((entry) => !mobilePages.has(entry.id)).map((entry) =>
+            <a href={`#${entry.id}`} key={entry.id} aria-current={page.id === entry.id ? "page" : undefined}
+              onClick={(event) => event.currentTarget.closest("details")?.removeAttribute("open")}>{entry.label}</a>)}</div>
+        </details>
+      </div>
+    </header>
+    <div className="workspace">
+      <main id="main-content" className={page.id === "dashboard" ? "terminal-main" : undefined} tabIndex={-1}>
+        <header className="page-title"><div><h1>{page.title}</h1>
+          {page.id !== "dashboard" && <p>{subtitle}</p>}</div><span className={page.id === "toss-manual" ? "mode mode-live" : "mode"}>{mode}</span></header>
         {(error || instruments.error || strategies.error || datasets.error) &&
           <p className="error" role="alert">{error || instruments.error || strategies.error || datasets.error}</p>}
         <View key={page.id} token={session.csrf_token} strategies={strategies.data?.items ?? []}
@@ -76,7 +88,7 @@ function Workbench({ session, logout }: { session: Session & { csrf_token: strin
           revision={revision} refresh={() => setRevision((value) => value + 1)} />
       </main>
     </div>
-  </>;
+  </div>;
 }
 
 export default function App() {
@@ -109,9 +121,9 @@ export default function App() {
   }} />;
   return <main className="login-screen">
     <div className="login-content"><Brand />
-      <section className="login-card"><span className="mode">합성 데이터 전용</span>
+      <section className="login-card">
         <h1>관리자 로그인</h1>
-        <p>전략 연구와 가상 계좌를 관리합니다.</p>
+        <p>거래 터미널에 접속합니다.</p>
         {error && <p role="alert" className="error">{error}</p>}
         {loading ? <p role="status">세션을 확인하는 중입니다.</p> :
           <Form label="로그인" submit={async (data) => {

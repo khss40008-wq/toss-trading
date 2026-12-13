@@ -54,12 +54,12 @@ export function Select({ name, options, label, value, onChange }: {
   </select></Field>;
 }
 
-export function Table({ headings, rows }: { headings: string[]; rows: { id: string; cells: ReactNode[] }[] }) {
+export function Table({ headings, rows, compact = false }: { headings: string[]; rows: { id: string; cells: ReactNode[] }[]; compact?: boolean }) {
   if (!rows.length) return <p className="empty">표시할 항목이 없습니다.</p>;
-  return <div className="table-wrap" tabIndex={0}><table><thead><tr>
+  return <div className={compact ? "table-wrap compact-table" : "table-wrap"} tabIndex={0}><table role="table"><thead><tr>
     {headings.map((heading) => <th key={heading} scope="col">{heading}</th>)}
   </tr></thead><tbody>{rows.map((row) => <tr key={row.id}>
-    {row.cells.map((cell, index) => <td key={index}>{cell}</td>)}
+    {row.cells.map((cell, index) => <td key={index}>{compact && <span aria-hidden="true" className="compact-field">{headings[index]}</span>}{cell}</td>)}
   </tr>)}</tbody></table></div>;
 }
 

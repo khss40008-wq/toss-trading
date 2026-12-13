@@ -76,7 +76,8 @@ def install_market_routes(router: APIRouter, engine: Engine) -> None:
     @router.get("/datasets", dependencies=authenticated)
     def datasets(limit: Limit = 50, cursor: UUID | None = None):
         query = select(dataset_version.c.id, dataset_version.c.source_id, dataset_version.c.seed,
-                       dataset_version.c.content_hash).join(data_source).where(*_dataset_allowed())
+                       dataset_version.c.content_hash, dataset_version.c.rights_snapshot["symbols"].label("symbols"),
+                       ).join(data_source).where(*_dataset_allowed())
         if cursor is not None:
             query = query.where(dataset_version.c.id > cursor)
         with engine.connect() as conn:
