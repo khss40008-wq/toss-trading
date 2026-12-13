@@ -24,7 +24,8 @@ def database_url() -> URL:
         raise RuntimeError("local PostgreSQL test configuration is required")
     return URL.create(
         "postgresql+psycopg", username="toss_trading_test", password=password,
-        host=os.environ.get("B1_DB_HOST", "127.0.0.1"), port=55432,
+        host=os.environ.get("B1_DB_HOST", "127.0.0.1"),
+        port=int(os.environ.get("B1_DB_PORT", "55432")),
         database="toss_trading_test",
     )
 

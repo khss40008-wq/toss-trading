@@ -27,6 +27,20 @@ docker compose --env-file infra/.env -p toss-mvp -f infra/app.compose.yaml exec 
 docker compose --env-file infra/.env -p toss-mvp -f infra/app.compose.yaml exec -T postgres pg_restore -U toss_trading --exit-on-error -d toss_restore_drill /tmp/toss-trading.dump
 ```
 
+## 토스증권 읽기 전용 연결 점검
+
+1. PC의 [토스증권 WTS](https://www.tossinvest.com/)에 로그인합니다. **설정 → Open API**에서 Client ID와 Client Secret을 발급하거나 기존 키를 확인합니다.
+2. **설정 → Open API → 허용 IP 관리**에서 점검을 실행할 PC 또는 서버의 인터넷 출구 공인 IP를 등록합니다. VPN이나 실행 서버가 바뀌면 그 환경의 출구 IP를 확인합니다.
+3. 저장소 루트의 PowerShell에서 아래 명령을 실행합니다. 키가 환경변수에 없으면 두 값을 숨김 입력으로 받습니다. 환경변수를 사용한다면 해당 세션에 `TOSS_CLIENT_ID`와 `TOSS_CLIENT_SECRET`을 함께 설정합니다.
+
+```powershell
+uv run --project backend --locked python -m toss_trading.adapters.toss.probe --symbol 005930
+```
+
+계좌가 여러 개면 기본 동작은 중단입니다. 계좌 식별자 오름차순에서 확인하려는 계좌가 어느 위치인지 확실할 때만 `--account-index`에 1부터 시작하는 위치를 지정합니다. `401`은 키와 클라이언트 활성 상태, `403`은 허용 IP를 확인합니다. 결과에는 성공·실패 코드만 표시합니다. `KRW_BUYING_POWER_OK`는 원화 매수 가능 금액 조회 성공을 뜻합니다.
+
+공개 약관은 시세 이용을 본인 매매 목적으로 제한합니다. 과거 일봉의 로컬·백업 보존 기간은 공개 자료에서 확인되지 않아 운영 저장을 활성화하지 않습니다. [인증 가이드](https://developers.tossinvest.com/docs/auth), [공식 약관](https://home.tossinvest.com/ko/terms/v2?id=752).
+
 ## 시작 전 읽을 문서
 
 | 문서 | 내용 |
