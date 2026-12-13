@@ -5,6 +5,7 @@ import { Field, Select } from "../shared/ui";
 import { useResource } from "../shared/useResource";
 import { TerminalChart } from "./terminalChart";
 import type { AccountRead } from "./tossAccounts";
+import { TossOrderHistory } from "./tossOrderHistory";
 
 type Stock = { symbol: string; name: string; market: string };
 type Quote = { price: string; observed_at: string; stale: boolean };
@@ -115,5 +116,7 @@ export function LiveTerminal({ token, revision }: { token: string; revision: num
         {!holdings.length && <p className="empty">국내 보유 종목이 없습니다.</p>}
       </div></>}
     </aside>
-  </div></div>;
+  </div>
+    {overview && account.selected && <TossOrderHistory key={account.selected} accountKey={account.selected} token={token} />}
+  </div>;
 }
