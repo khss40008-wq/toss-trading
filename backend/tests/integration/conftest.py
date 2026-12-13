@@ -31,7 +31,7 @@ def database_url() -> URL:
 
 
 @pytest.fixture
-def migrated_schema():
+def migrated_schema(request):
     schema = "integration_test_" + uuid4().hex
     base_url = database_url()
     admin_engine = create_engine(base_url)
@@ -44,8 +44,9 @@ def migrated_schema():
     try:
         command.upgrade(config, "head")
         yield engine, config
-        command.downgrade(config, "base")
-        assert set(inspect(engine).get_table_names()) == {"alembic_version"}
+        if getattr(request, "param", True):
+            command.downgrade(config, "base")
+            assert set(inspect(engine).get_table_names()) == {"alembic_version"}
     finally:
         engine.dispose()
         with admin_engine.begin() as conn:

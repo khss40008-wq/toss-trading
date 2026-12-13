@@ -8,8 +8,8 @@ export type Candle = { as_of: string; collected_at: string; open: string; high: 
 export type Account = { id: string; strategy_id: string; status: string; recovery_state: string; initial_cash: string; cash?: string; reserved_cash?: string };
 export type Policy = { id: string; version: number; allowed_symbols_json: string[]; max_order_amount: string };
 export type PaperRun = { id: string; account_id: string; state: string; last_evaluated_at: string | null };
-export type Order = { id: string; account_id: string; side: string; quantity: string; filled_quantity: string; limit_price: string; status: string };
-export type Position = { instrument_id: string; quantity: string; average_cost: string; realized_pnl: string };
+export type Order = { id: string; account_id: string; symbol?: string; side: string; quantity: string; filled_quantity: string; limit_price: string; status: string };
+export type Position = { instrument_id: string; symbol?: string; quantity: string; average_cost: string; realized_pnl: string };
 export type Ledger = { id: string; event_type: string; cash_delta: string; reserved_cash_delta: string; occurred_at: string };
 export type Job = { id: string; kind: string; status: string; attempts: number; created_at: string };
 export type SystemEvent = { id: string; kind: string; severity: string; message_code: string; occurred_at: string };
@@ -41,10 +41,10 @@ export async function request<T>(path: string, options: RequestInit = {}): Promi
   return data as T;
 }
 
-export async function command<T>(path: string, token: string, data?: unknown, method = "POST"): Promise<T> {
+export async function command<T>(path: string, token: string, data?: unknown, method = "POST", key: string = crypto.randomUUID()): Promise<T> {
   return request<T>(path, {
     method,
-    headers: { "Content-Type": "application/json", "X-CSRF-Token": token, "Idempotency-Key": crypto.randomUUID() },
+    headers: { "Content-Type": "application/json", "X-CSRF-Token": token, "Idempotency-Key": key },
     body: data === undefined ? undefined : JSON.stringify(data),
   });
 }

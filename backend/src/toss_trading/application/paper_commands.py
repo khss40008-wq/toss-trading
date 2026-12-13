@@ -165,7 +165,7 @@ def _check(conn, account, snapshot, market: MarketEvidence,
            order_price: Decimal, own_reserved_cash: Decimal = Decimal("0"),
            own_reserved_quantity: Decimal = Decimal("0"),
            own_order_id: UUID | None = None,
-           run_id: UUID | None = None) -> None:
+           run_id: UUID | None = None, extra_cost: Decimal = Decimal(0)) -> None:
     policy_at = now
     policy_id = None
     if run_id is not None:
@@ -203,13 +203,15 @@ def _check(conn, account, snapshot, market: MarketEvidence,
         exposure = OrderExposure(
             account.status, account.recovery_state, side, market.symbol,
             quantity, order_price,
-            snapshot.cash - snapshot.reserved_cash + own_reserved_cash,
+            max(Decimal(0), snapshot.cash - snapshot.reserved_cash + own_reserved_cash - extra_cost),
             held, held * market.price + pending_value,
             max(Decimal("0"), snapshot.reserved_quantities.get(
                 instrument_id, Decimal("0"))
                 - own_reserved_quantity),
             len(existing_symbols), instrument_id in existing_symbols)
-        decision = assess_order(policy, market, exposure, now, policy_at=policy_at)
+        source = (("TOSS_PAPER", "NO_QUOTE_RETENTION") if account.mode == "TOSS_PAPER"
+                  else ("SYNTHETIC", "SYNTHETIC_ONLY"))
+        decision = assess_order(policy, market, exposure, now, policy_at=policy_at, source=source)
     if not decision.allowed:
         raise RiskBlocked(decision.code)
 
@@ -232,6 +234,8 @@ def _repository_block_code(error: PaperCommandBlocked) -> str:
         return "LIMIT_PRICE"
     if message in {"paper account is not ready"}:
         return "ACCOUNT_STOPPED"
+    if message == "paper account mode mismatch":
+        return "ACCOUNT_MODE_MISMATCH"
     if message == "terminal order cannot fill":
         return "ORDER_TERMINAL"
     return "PAPER_COMMAND_BLOCKED"

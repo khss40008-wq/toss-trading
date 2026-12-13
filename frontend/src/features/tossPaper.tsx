@@ -2,6 +2,8 @@ import { useState } from "react";
 import { command, decimalText, krTime } from "../shared/api";
 import { Field, Form, Panel, picked } from "../shared/ui";
 import { useResource } from "../shared/useResource";
+import { Paper } from "./paper";
+import type { Workspace } from "./research";
 
 type Terms = { symbol: string; side: string; limit_price: string };
 type Preview = {
@@ -23,7 +25,8 @@ const decisions: Record<string, string> = {
   PAPER_MATCH: "관측된 시세가 지정가 조건을 충족했습니다.",
 };
 
-export function TossPaper({ token, revision }: { token: string; revision: number }) {
+export function TossPaper(props: Workspace) {
+  const { token, revision } = props;
   const availability = useResource<{ enabled: boolean }>("/toss-paper", revision);
   const [terms, setTerms] = useState<Terms | null>(null);
   const [result, setResult] = useState<Preview | null>(null);
@@ -37,7 +40,7 @@ export function TossPaper({ token, revision }: { token: string; revision: number
     return decisions[preview.decision] ?? "체결 조건을 확인하지 못했습니다. 새 미리보기를 시작하세요.";
   }
 
-  return <Panel title="실제 시세 · Paper 체결 미리보기"
+  return <div className="stack"><Panel title="실제 시세 · Paper 체결 미리보기"
     note="토스증권의 국내 주식 현재가를 확인합니다. 결과는 주문과 원장에 반영되지 않습니다.">
     {availability.error ? <p className="error" role="alert">{availability.error}</p> :
       !availability.data ? <p role="status">토스증권 연결 설정 확인 중…</p> :
@@ -62,5 +65,5 @@ export function TossPaper({ token, revision }: { token: string; revision: number
       <dt>시세 기준 시각 (KST)</dt><dd>{krTime(result.observed_at)}</dd>
       {result.simulated_price && <><dt>모의 판정가</dt><dd>{decimalText(result.simulated_price)}원</dd></>}
     </dl>}
-  </Panel>;
+  </Panel>{availability.data?.enabled && <Paper {...props} mode="TOSS_PAPER" />}</div>;
 }

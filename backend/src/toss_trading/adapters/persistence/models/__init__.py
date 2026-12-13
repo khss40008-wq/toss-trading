@@ -62,7 +62,7 @@ data_source = Table(
     "data_source", metadata, uid(True), string("kind", 32), string("name"),
     string("rights_status", 32), string("rights_version"), time("valid_until", True),
     Column("display_allowed", Boolean, nullable=False),
-    CheckConstraint("kind IN ('SYNTHETIC','APPROVED_SAMPLE')", name="source_kind"),
+    CheckConstraint("kind IN ('SYNTHETIC','APPROVED_SAMPLE','TOSS_PAPER')", name="source_kind"),
     UniqueConstraint("name", "rights_version", name="uq_source_name_version"),
 )
 
@@ -147,6 +147,8 @@ paper_account = Table(
     "paper_account", metadata, uid(True), ref("strategy_id", "strategy_definition"),
     string("currency", 3), money("initial_cash"), string("status", 32),
     string("recovery_state", 32), time("created_at", True),
+    Column("mode", String(16), nullable=False, server_default="SYNTHETIC"),
+    CheckConstraint("mode IN ('SYNTHETIC','TOSS_PAPER')", name="paper_account_mode"),
     CheckConstraint("initial_cash >= 0", name="paper_initial_cash"),
 )
 strategy_run = Table(

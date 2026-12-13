@@ -2,7 +2,8 @@
 
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
-from typing import Annotated
+import re
+from typing import Annotated, Literal
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -11,7 +12,7 @@ from sqlalchemy import func, select
 from sqlalchemy.engine import Engine
 
 from toss_trading.adapters.persistence.models import (
-    account_ledger, paper_account, paper_order, position, risk_policy, strategy_definition,
+    account_ledger, instrument, paper_account, paper_order, position, risk_policy, strategy_definition,
     strategy_run, system_event,
 )
 from toss_trading.adapters.persistence.paper_repository import (
@@ -28,18 +29,21 @@ from toss_trading.domain.decimal_utils import canonical_decimal
 Limit = Annotated[int, Query(ge=1, le=200)]
 Admin = Annotated[tuple, Depends(require_admin_mutation)]
 PAPER_MODE = "paper_from_synthetic"
+TOSS_MODE = "paper_from_toss"
+AccountMode = Literal["SYNTHETIC", "TOSS_PAPER"]
 
 
 class AccountInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
     strategy_id: UUID
     initial_cash: PositiveCash
+    mode: AccountMode = "SYNTHETIC"
 
 
 class PolicyInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
     account_id: UUID
-    allowed_symbols: list[Annotated[str, Field(pattern=r"^SYN[A-Za-z0-9_-]+$", max_length=32)]] = Field(min_length=1, max_length=32)
+    allowed_symbols: list[Annotated[str, Field(max_length=32)]] = Field(min_length=1, max_length=32)
     max_order_amount: PositiveCash
     max_position_amount: PositiveCash
     max_positions: int = Field(ge=1, le=32, strict=True)
@@ -68,12 +72,16 @@ def _account(conn, account_id, *, lock=False):
     return row
 
 
-def _page(conn, statement, key, cursor, limit):
+def _page(conn, statement, key, cursor, limit, *, data_mode=PAPER_MODE):
     if cursor is not None:
         statement = statement.where(key > cursor)
     rows = conn.execute(statement.order_by(key).limit(limit + 1)).all()
-    return {"items": [_record(row) for row in rows[:limit]], "data_mode": PAPER_MODE,
+    return {"items": [_record(row) for row in rows[:limit]], "data_mode": data_mode,
             "next_cursor": rows[limit - 1]._mapping[key] if len(rows) > limit else None}
+
+
+def _data_mode(mode: AccountMode):
+    return TOSS_MODE if mode == "TOSS_PAPER" else PAPER_MODE
 
 
 def install_paper_routes(router: APIRouter, engine: Engine) -> None:
@@ -98,14 +106,18 @@ def install_paper_routes(router: APIRouter, engine: Engine) -> None:
             conn.execute(paper_account.insert().values(
                 id=account_id, strategy_id=body.strategy_id, currency="KRW",
                 initial_cash=body.initial_cash, status=state, recovery_state="OK",
-                created_at=datetime.now(timezone.utc)))
-            return account_id, {"id": str(account_id), "status": state, "data_mode": PAPER_MODE}
-        return command("PAPER_ACCOUNT_CREATE", admin, key, body.model_dump(mode="json"), mutate)
+                created_at=datetime.now(timezone.utc), mode=body.mode))
+            return account_id, {"id": str(account_id), "status": state, "data_mode": _data_mode(body.mode)}
+        payload = body.model_dump(mode="json")
+        if body.mode == "SYNTHETIC":
+            payload.pop("mode")
+        return command("PAPER_ACCOUNT_CREATE", admin, key, payload, mutate)
 
     @router.get("/paper/accounts", dependencies=reads)
-    def accounts(limit: Limit = 50, cursor: UUID | None = None):
+    def accounts(limit: Limit = 50, cursor: UUID | None = None, mode: AccountMode = "SYNTHETIC"):
         with engine.connect() as conn:
-            return _page(conn, select(paper_account), paper_account.c.id, cursor, limit)
+            return _page(conn, select(paper_account).where(paper_account.c.mode == mode),
+                         paper_account.c.id, cursor, limit, data_mode=_data_mode(mode))
 
     @router.get("/paper/accounts/{account_id}", dependencies=reads)
     def account_detail(account_id: UUID):
@@ -115,30 +127,33 @@ def install_paper_routes(router: APIRouter, engine: Engine) -> None:
                 snapshot = _replay_account(conn, account)
             except LedgerInvariantError:
                 raise HTTPException(423, "Paper ledger requires recovery") from None
-            return {**_record(account), "data_mode": PAPER_MODE,
+            return {**_record(account), "data_mode": _data_mode(account.mode),
                     "cash": canonical_decimal(snapshot.cash),
                     "reserved_cash": canonical_decimal(snapshot.reserved_cash)}
 
     @router.get("/paper/accounts/{account_id}/ledger", dependencies=reads)
     def ledger(account_id: UUID, limit: Limit = 50, cursor: UUID | None = None):
         with engine.connect() as conn:
-            _account(conn, account_id)
+            account = _account(conn, account_id)
             return _page(conn, select(account_ledger).where(account_ledger.c.account_id == account_id),
-                         account_ledger.c.id, cursor, limit)
+                         account_ledger.c.id, cursor, limit, data_mode=_data_mode(account.mode))
 
     @router.get("/paper/accounts/{account_id}/positions", dependencies=reads)
     def positions(account_id: UUID, limit: Limit = 50, cursor: UUID | None = None):
         with engine.connect() as conn:
-            _account(conn, account_id)
-            return _page(conn, select(position).where(position.c.account_id == account_id),
-                         position.c.instrument_id, cursor, limit)
+            account = _account(conn, account_id)
+            query = select(position)
+            if account.mode == "TOSS_PAPER":
+                query = query.add_columns(instrument.c.symbol).join(instrument)
+            return _page(conn, query.where(position.c.account_id == account_id),
+                         position.c.instrument_id, cursor, limit, data_mode=_data_mode(account.mode))
 
     @router.get("/risk/policies", dependencies=reads)
     def policies(account_id: UUID, limit: Limit = 50, cursor: UUID | None = None):
         with engine.connect() as conn:
-            _account(conn, account_id)
+            account = _account(conn, account_id)
             return _page(conn, select(risk_policy).where(risk_policy.c.account_id == account_id),
-                         risk_policy.c.id, cursor, limit)
+                         risk_policy.c.id, cursor, limit, data_mode=_data_mode(account.mode))
 
     @router.post("/risk/policies", status_code=201)
     def create_policy(body: PolicyInput, key: CommandKey, admin: Admin):
@@ -146,7 +161,10 @@ def install_paper_routes(router: APIRouter, engine: Engine) -> None:
             raise HTTPException(422, "duplicate symbol in policy")
 
         def mutate(conn):
-            _account(conn, body.account_id, lock=True)
+            account = _account(conn, body.account_id, lock=True)
+            pattern = r"[A-Z0-9]{6}" if account.mode == "TOSS_PAPER" else r"SYN[A-Za-z0-9_-]+"
+            if any(re.fullmatch(pattern, symbol) is None for symbol in body.allowed_symbols):
+                raise HTTPException(422, "invalid symbol for Paper account mode")
             previous = conn.scalar(select(func.max(risk_policy.c.version)).where(
                 risk_policy.c.account_id == body.account_id))
             policy_id = uuid4()
@@ -163,6 +181,8 @@ def install_paper_routes(router: APIRouter, engine: Engine) -> None:
         def mutate(conn):
             lock_paper_control(conn)
             account = _account(conn, body.account_id, lock=True)
+            if account.mode != "SYNTHETIC":
+                raise HTTPException(423, "synthetic runs require a synthetic Paper account")
             if account.status != "READY":
                 raise HTTPException(423, "Paper account is stopped")
             now = datetime.now(timezone.utc)
@@ -241,17 +261,24 @@ def install_paper_routes(router: APIRouter, engine: Engine) -> None:
         return transition(run_id, key, admin, "STOPPED")
 
     @router.get("/paper/orders", dependencies=reads)
-    def orders(limit: Limit = 50, cursor: UUID | None = None):
+    def orders(limit: Limit = 50, cursor: UUID | None = None, mode: AccountMode = "SYNTHETIC",
+               account_id: UUID | None = None):
+        query = select(paper_order).join(paper_account).where(paper_account.c.mode == mode)
+        if mode == "TOSS_PAPER":
+            query = query.add_columns(instrument.c.symbol).join(instrument, instrument.c.id == paper_order.c.instrument_id)
+        if account_id is not None:
+            query = query.where(paper_order.c.account_id == account_id)
         with engine.connect() as conn:
-            return _page(conn, select(paper_order), paper_order.c.id, cursor, limit)
+            return _page(conn, query, paper_order.c.id, cursor, limit, data_mode=_data_mode(mode))
 
     @router.get("/paper/orders/{order_id}", dependencies=reads)
     def order(order_id: UUID):
         with engine.connect() as conn:
-            row = conn.execute(select(paper_order).where(paper_order.c.id == order_id)).one_or_none()
+            row = conn.execute(select(paper_order, paper_account.c.mode).join(paper_account)
+                               .where(paper_order.c.id == order_id)).one_or_none()
         if row is None:
             raise HTTPException(404, "Paper order not found")
-        return {**_record(row), "data_mode": PAPER_MODE}
+        return {**_record(row), "data_mode": _data_mode(row.mode)}
 
     @router.post("/paper/orders/{order_id}/cancel")
     def cancel(order_id: UUID, key: CommandKey, admin: Admin):

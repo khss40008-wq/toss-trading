@@ -22,6 +22,7 @@ class RecoverySummary:
 def recover_on_start(engine: Engine) -> RecoverySummary:
     with engine.begin() as conn:
         accounts = conn.execute(paper_account.update().where(
+            paper_account.c.mode == "SYNTHETIC",
             paper_account.c.status == "READY",
             paper_account.c.recovery_state == "OK").values(
             recovery_state="PAUSED_RECOVERY").returning(paper_account))

@@ -301,7 +301,7 @@ def record_approved_order(engine: Engine | Connection, *, account_id: UUID, inst
                           client_order_key: str, side: str, quantity: Decimal,
                           limit_price: Decimal, reserved_amount: Decimal,
                           submitted_at: datetime, risk_check=None,
-                          strategy_run_id: UUID | None = None) -> UUID:
+                          strategy_run_id: UUID | None = None, expected_mode: str = "SYNTHETIC") -> UUID:
     if risk_check is None:
         raise PaperCommandBlocked("risk gate required")
     if (not client_order_key or side not in {"BUY", "SELL"}
@@ -319,6 +319,8 @@ def record_approved_order(engine: Engine | Connection, *, account_id: UUID, inst
     with command_transaction(engine) as conn:
         account, snapshot, fault = _locked_account(conn, account_id)
         if fault is None:
+            if account.mode != expected_mode:
+                raise PaperCommandBlocked("paper account mode mismatch")
             if risk_check is not None:
                 risk_check(conn, account, snapshot, None)
             existing = conn.execute(select(paper_order).where(
@@ -375,7 +377,7 @@ def _reserved_for_order(conn: Connection, order_id: UUID, side: str) -> Decimal:
 def record_paper_fill(engine: Engine | Connection, *, order_id: UUID, fill_key: str,
                       quantity: Decimal, price: Decimal, fee: Decimal,
                       tax: Decimal, slippage: Decimal, data_snapshot_hash: str,
-                      filled_at: datetime, risk_check=None) -> UUID:
+                      filled_at: datetime, risk_check=None, expected_mode: str = "SYNTHETIC") -> UUID:
     if risk_check is None:
         raise PaperCommandBlocked("risk gate required")
     fill = PaperFill(fill_key, quantity, price, fee, tax, slippage)
@@ -390,6 +392,8 @@ def record_paper_fill(engine: Engine | Connection, *, order_id: UUID, fill_key: 
             raise ValueError("paper order missing")
         account, snapshot, fault = _locked_account(conn, order_account)
         if fault is None:
+            if account.mode != expected_mode:
+                raise PaperCommandBlocked("paper account mode mismatch")
             row = conn.execute(select(paper_order).where(
                 paper_order.c.id == order_id).with_for_update()).one()
             if risk_check is not None:
@@ -503,7 +507,7 @@ def cancel_paper_order(engine: Engine | Connection, *, order_id: UUID,
 
 
 @_fixed_decimal
-def expire_paper_order(engine: Engine, *, order_id: UUID,
+def expire_paper_order(engine: Engine | Connection, *, order_id: UUID,
                        expired_at: datetime) -> None:
     _close_paper_order(engine, order_id=order_id, at=expired_at, operation="EXPIRE")
 

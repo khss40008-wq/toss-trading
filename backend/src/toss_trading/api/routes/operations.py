@@ -50,12 +50,15 @@ def install_operations_routes(router: APIRouter, engine: Engine) -> None:
     @router.get("/system/status", dependencies=authenticated)
     def status():
         with engine.connect() as conn:
-            rows = conn.execute(select(paper_account.c.status, paper_account.c.recovery_state,
-                                       func.count()).group_by(paper_account.c.status,
-                                                             paper_account.c.recovery_state)).all()
+            rows = conn.execute(select(paper_account.c.mode, paper_account.c.status,
+                                       paper_account.c.recovery_state, func.count()).group_by(
+                                           paper_account.c.mode, paper_account.c.status,
+                                           paper_account.c.recovery_state)).all()
         return {"mode": "synthetic", "accounts": [
             {"status": state, "recovery_state": recovery, "count": count}
-            for state, recovery, count in rows]}
+            for mode, state, recovery, count in rows if mode == "SYNTHETIC"],
+            "toss_paper_accounts": [{"status": state, "recovery_state": recovery, "count": count}
+                                    for mode, state, recovery, count in rows if mode == "TOSS_PAPER"]}
 
     @router.post("/paper/stop-all")
     def stop_all(key: CommandKey, admin: Annotated[tuple, Depends(require_admin_mutation)]):

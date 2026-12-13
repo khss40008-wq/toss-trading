@@ -29,6 +29,13 @@ class PreviewResult:
     started_at: datetime | None
 
 
+@dataclass(frozen=True)
+class MarketSample:
+    quote: DomesticQuote
+    session: TradingWindow | None
+    checked_at: datetime
+
+
 def _continuous_session(payload: dict, day: date) -> TradingWindow | None:
     try:
         today = payload["today"]
@@ -60,6 +67,19 @@ class TossPaperPreview:
         self._next_request = float("-inf")
 
     def check(self, symbol: str, side: str, limit: Decimal, started_at: datetime | None) -> PreviewResult:
+        if started_at is not None and (started_at.utcoffset() is None or started_at > self._now()):
+            raise ProbeBlocked("PREVIEW_TIME_INVALID")
+        sample = self.observe(symbol)
+        quote, session, now = sample.quote, sample.session, sample.checked_at
+        if session is None or not session.opens_at <= now < session.closes_at:
+            return PreviewResult(quote, QuoteDecision("OUTSIDE_SESSION"), None)
+        if started_at is None:
+            return PreviewResult(quote, QuoteDecision("PREVIEW_STARTED"), now)
+        order = QuotePaperOrder(symbol, side, limit, started_at)
+        decision = evaluate_quote(order, quote, session, now=now, max_age_seconds=_MAX_QUOTE_AGE)
+        return PreviewResult(quote, decision, started_at)
+
+    def observe(self, symbol: str) -> MarketSample:
         if not self._guard.acquire(blocking=False):
             raise BrokerError("TOSS_PREVIEW_WAIT", 429)
         try:
@@ -68,19 +88,11 @@ class TossPaperPreview:
                 raise BrokerError("TOSS_PREVIEW_WAIT", 429)
             self._next_request = current + _MIN_REQUEST_INTERVAL
             now = self._now()
-            if started_at is not None and (started_at.utcoffset() is None or started_at > now):
-                raise ProbeBlocked("PREVIEW_TIME_INVALID")
             day = now.astimezone(_KST).date()
             session = _continuous_session(self._feed.domestic_calendar(day), day)
             rows = self._feed.domestic_prices((symbol,))
             now = self._now()
             quote = validate_domestic_quote(rows, symbol, now)
-            if session is None or not session.opens_at <= now < session.closes_at:
-                return PreviewResult(quote, QuoteDecision("OUTSIDE_SESSION"), None)
-            if started_at is None:
-                return PreviewResult(quote, QuoteDecision("PREVIEW_STARTED"), now)
-            order = QuotePaperOrder(symbol, side, limit, started_at)
-            decision = evaluate_quote(order, quote, session, now=now, max_age_seconds=_MAX_QUOTE_AGE)
-            return PreviewResult(quote, decision, started_at)
+            return MarketSample(quote, session, now)
         finally:
             self._guard.release()

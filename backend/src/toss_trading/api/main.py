@@ -83,6 +83,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     install_operations_routes(router, engine)
     install_paper_routes(router, engine)
     credentials = settings.toss_paper_credentials
-    install_toss_paper_routes(router, TossPaperPreview(TossReadClient(credentials)) if credentials else None)
+    install_toss_paper_routes(router, engine, TossPaperPreview(TossReadClient(credentials)) if credentials else None)
     app.include_router(router)
     return app

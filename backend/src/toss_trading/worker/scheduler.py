@@ -134,7 +134,7 @@ def lock_active_run(conn, run_id: UUID):
         return None
     account = conn.execute(select(paper_account).where(
         paper_account.c.id == account_id).with_for_update()).one_or_none()
-    if account is None or (account.status, account.recovery_state) != ("READY", "OK"):
+    if account is None or (account.mode, account.status, account.recovery_state) != ("SYNTHETIC", "READY", "OK"):
         return None
     run = conn.execute(select(strategy_run).where(
         strategy_run.c.id == run_id, strategy_run.c.account_id == account_id
@@ -148,7 +148,7 @@ def schedule_due_ticks(engine: Engine) -> None:
         rows = conn.execute(select(
             strategy_run.c.id, strategy_run.c.last_evaluated_at,
         ).join(paper_account, strategy_run.c.account_id == paper_account.c.id).where(
-            strategy_run.c.state == "RUNNING", paper_account.c.status == "READY",
+            strategy_run.c.state == "RUNNING", paper_account.c.mode == "SYNTHETIC", paper_account.c.status == "READY",
             paper_account.c.recovery_state == "OK",
             select(candle.c.id).where(
                 candle.c.dataset_version_id == strategy_run.c.dataset_version_id,

@@ -1,16 +1,20 @@
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from secrets import token_urlsafe
+from uuid import uuid4
 
+import pytest
 from fastapi.testclient import TestClient
 
+from toss_trading.adapters.persistence.models import strategy_definition
 from toss_trading.adapters.toss.probe import DomesticQuote
 from toss_trading.adapters.toss.read_client import Credentials
 from toss_trading.admin import bootstrap_admin
 from toss_trading.api import main
 from toss_trading.application.settings import Settings
-from toss_trading.application.toss_paper import PreviewResult
+from toss_trading.application.toss_paper import MarketSample, PreviewResult
 from toss_trading.domain.paper.quote_execution import QuoteDecision
+from toss_trading.domain.risk.dry_run import TradingWindow
 
 
 def test_toss_paper_requires_admin_and_csrf_and_returns_only_preview(migrated_schema, monkeypatch):
@@ -61,3 +65,65 @@ def test_toss_paper_requires_admin_and_csrf_and_returns_only_preview(migrated_sc
         assert calls == [("005930", "BUY", Decimal(70000), None)]
         assert client.post(f"{url}/preview", headers=headers, json=follow_up).status_code == 200
         assert calls[-1] == ("005930", "BUY", Decimal(70000), quote.observed_at)
+
+
+@pytest.mark.parametrize("migrated_schema", [False], indirect=True)
+def test_toss_order_api_uses_server_quotes_and_persists_idempotency(migrated_schema, monkeypatch):
+    engine, _ = migrated_schema
+    origin = "http://localhost"
+    password = token_urlsafe(28)
+    bootstrap_admin(engine, "admin", password)
+    strategy_id = uuid4()
+    with engine.begin() as conn:
+        conn.execute(strategy_definition.insert().values(
+            id=strategy_id, slug="paper-api-test", display_name="Paper API", kind="REFERENCE", status="ACTIVE"))
+    quotes = []
+
+    class Preview:
+        def __init__(self, client):
+            pass
+
+        def observe(self, symbol):
+            now = datetime.now(timezone.utc)
+            quotes.append(symbol)
+            return MarketSample(DomesticQuote(symbol, now, Decimal(69000)),
+                                TradingWindow(now - timedelta(hours=1), now + timedelta(hours=1), True), now)
+
+    monkeypatch.setattr(main, "TossPaperPreview", Preview)
+    settings = Settings(engine.url, origin, False, Credentials("fake-id", "fake-secret"))
+    with TestClient(main.create_app(settings)) as client:
+        token = client.get("/api/v1/session/csrf").json()["csrf_token"]
+        login = client.post("/api/v1/session", headers={"Origin": origin, "X-CSRF-Token": token},
+                            json={"username": "admin", "password": password})
+        headers = {"Origin": origin, "X-CSRF-Token": login.json()["csrf_token"]}
+
+        def post(path, key, data=None):
+            return client.post(f"/api/v1{path}", headers={**headers, "Idempotency-Key": key}, json=data)
+
+        account = post("/paper/accounts", "account", {
+            "strategy_id": str(strategy_id), "initial_cash": "200000", "mode": "TOSS_PAPER"})
+        assert account.status_code == 201
+        account_id = account.json()["id"]
+        assert client.get("/api/v1/paper/accounts").json()["items"] == []
+        assert post("/risk/policies", "policy", {
+            "account_id": account_id, "allowed_symbols": ["005930"], "max_order_amount": "100000",
+            "max_position_amount": "180000", "max_positions": 2, "stale_data_limit": 30,
+        }).status_code == 201
+
+        url = f"/toss-paper/accounts/{account_id}/orders"
+        terms = {"symbol": "005930", "side": "BUY", "limit_price": "70000", "quantity": 1}
+        assert post(url, "order", {**terms, "last_price": "1"}).status_code == 422
+        response = post(url, "order", terms)
+        assert response.status_code == 201
+        assert post(url, "order", terms).json() == response.json()
+        assert post(url, "order", {**terms, "quantity": 2}).status_code == 409
+        assert quotes == ["005930"]
+        order_id = response.json()["id"]
+        checked = f"/toss-paper/orders/{order_id}/check"
+        assert post(checked, "check").json()["status"] == "FILLED"
+        assert post(checked, "other-check").json()["status"] == "FILLED"
+        assert quotes == ["005930", "005930"]
+        cash = client.get(f"/api/v1/paper/accounts/{account_id}").json()
+        assert cash["cash"] == "129965" and cash["reserved_cash"] == "0"
+        listed = client.get(f"/api/v1/paper/orders?mode=TOSS_PAPER&account_id={account_id}").json()
+        assert listed["items"][0]["symbol"] == "005930"
