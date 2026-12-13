@@ -46,6 +46,17 @@ def _account_valid(account: object) -> bool:
     return type(account) is int and 0 < account < 2**63
 
 
+def limit_order_fields(quantity: int, price: Decimal, max_order_value: int) -> dict[str, str]:
+    if (type(quantity) is not int or not 0 < quantity <= max_order_value
+            or not isinstance(price, Decimal) or not price.is_finite()
+            or not 0 < price <= max_order_value or price != price.to_integral_value()):
+        raise OrderBlocked("TOSS_INVALID_LIMIT_ORDER")
+    won = int(price)
+    if quantity * won > max_order_value:
+        raise OrderBlocked("TOSS_ORDER_LIMIT_EXCEEDED")
+    return {"orderType": "LIMIT", "quantity": str(quantity), "price": str(won)}
+
+
 @dataclass(frozen=True)
 class MockOrderScope:
     account_seq: int = field(repr=False)
@@ -97,13 +108,13 @@ class TossOrderAdapter:
         scope = self._require_scope(account_seq, symbol)
         if side not in ("BUY", "SELL") or not _match(_CLIENT_ID, client_order_id):
             raise OrderBlocked("TOSS_INVALID_LIMIT_ORDER")
-        body = self._limit_fields(quantity, price, scope)
+        body = limit_order_fields(quantity, price, scope.max_order_value)
         body.update(clientOrderId=client_order_id, symbol=symbol, side=side)
         return self._post("/api/v1/orders", scope, body, ("client", client_order_id), client_order_id)
 
     def modify_limit(self, order: DomesticOrderRef, *, quantity: int, price: Decimal) -> OrderAcknowledgement:
         scope = self._require_order_scope(order)
-        body = self._limit_fields(quantity, price, scope)
+        body = limit_order_fields(quantity, price, scope.max_order_value)
         return self._post(f"/api/v1/orders/{order.broker_order_id}/modify", scope, body,
                           ("broker", order.broker_order_id))
 
@@ -124,17 +135,6 @@ class TossOrderAdapter:
         if not isinstance(order, DomesticOrderRef) or not _match(_ORDER_ID, order.broker_order_id):
             raise OrderBlocked("TOSS_INVALID_BROKER_ORDER_ID")
         return self._require_scope(order.account_seq, order.symbol)
-
-    @staticmethod
-    def _limit_fields(quantity: int, price: Decimal, scope: MockOrderScope) -> dict[str, str]:
-        if (type(quantity) is not int or not 0 < quantity <= scope.max_order_value
-                or not isinstance(price, Decimal) or not price.is_finite()
-                or not 0 < price <= scope.max_order_value or price != price.to_integral_value()):
-            raise OrderBlocked("TOSS_INVALID_LIMIT_ORDER")
-        won = int(price)
-        if quantity * won > scope.max_order_value:
-            raise OrderBlocked("TOSS_ORDER_LIMIT_EXCEEDED")
-        return {"orderType": "LIMIT", "quantity": str(quantity), "price": str(won)}
 
     def _post(self, path: str, scope: MockOrderScope, body: dict[str, str] | None,
               attempt: tuple[str, str], client_order_id: str | None = None) -> OrderAcknowledgement:

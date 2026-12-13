@@ -54,6 +54,11 @@ def _https(method: str, target: str, headers: dict[str, str], body: bytes | None
     path = target.partition("?")[0]
     if not ((method == "POST" and target == _TOKEN) or (method == "GET" and _read_allowed(path))):
         raise BrokerError("TOSS_ROUTE_BLOCKED")
+    return _exchange(method, target, headers, body)
+
+
+def _exchange(method: str, target: str, headers: dict[str, str], body: bytes | None) -> tuple[int, object]:
+    """Send once to the fixed origin. Callers must enforce their endpoint boundary."""
     connection = http.client.HTTPSConnection(_HOST, timeout=8)
     try:
         connection.request(method, target, body=body, headers=headers)

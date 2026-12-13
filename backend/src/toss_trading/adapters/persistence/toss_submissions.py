@@ -1,6 +1,6 @@
 """Durable order identity and recovery. No broker transport is used here."""
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.engine import Connection, Engine, Row
 from sqlalchemy.exc import IntegrityError
@@ -23,12 +23,20 @@ class TossSubmissionJournal:
             ).on_conflict_do_nothing(index_elements=["account_seq", "client_order_id"]))
             return self._lock(conn, identity)
 
-    def begin_send(self, identity: Submission) -> Submission:
+    def begin_send(self, identity: Submission, *, expected_acknowledgements: int | None = None) -> Submission:
         """Return only after the exclusive SENDING state has been committed."""
         try:
             with self._engine.begin() as conn:
+                if expected_acknowledgements is not None:
+                    conn.exec_driver_sql("SET TRANSACTION ISOLATION LEVEL READ COMMITTED")
                 current = self._lock(conn, identity)
-                return self._persist(conn, current, current.begin_send())
+                active = self._persist(conn, current, current.begin_send())
+                # Check after acquiring the account's unique active slot. An earlier
+                # ACK can commit while the slot is being acquired.
+                if (expected_acknowledgements is not None
+                        and self._acknowledged_count(conn, identity.account_seq) != expected_acknowledgements):
+                    raise SubmissionBlocked("account evidence predates a broker acknowledgement")
+                return active
         except IntegrityError as error:
             if getattr(getattr(error.orig, "diag", None), "constraint_name", None) == (
                     "uq_toss_submission_active_account"):
@@ -36,6 +44,12 @@ class TossSubmissionJournal:
             raise
 
     def recover_account(self, account_seq: int) -> Submission | None:
+        return self._unresolved(account_seq, recover=True)
+
+    def unresolved(self, account_seq: int) -> Submission | None:
+        return self._unresolved(account_seq, recover=False)
+
+    def _unresolved(self, account_seq: int, *, recover: bool) -> Submission | None:
         if type(account_seq) is not int or not 0 < account_seq < 2**63:
             raise SubmissionBlocked("invalid submission account")
         with self._engine.begin() as conn:
@@ -46,6 +60,26 @@ class TossSubmissionJournal:
             if row is None:
                 return None
             current = self._submission(row)
+            return self._persist(conn, current, current.recover()) if recover else current
+
+    def lookup(self, identity: Submission) -> Submission:
+        with self._engine.begin() as conn:
+            return self._lock(conn, identity)
+
+    def acknowledged_count(self, account_seq: int) -> int:
+        with self._engine.connect() as conn:
+            return self._acknowledged_count(conn, account_seq)
+
+    @staticmethod
+    def _acknowledged_count(conn: Connection, account_seq: int) -> int:
+        return conn.scalar(select(func.count()).select_from(toss_submission).where(
+            toss_submission.c.account_seq == account_seq,
+            toss_submission.c.state == SubmissionState.ACKNOWLEDGED.value,
+        ))
+
+    def mark_unknown(self, identity: Submission) -> Submission:
+        with self._engine.begin() as conn:
+            current = self._lock(conn, identity)
             return self._persist(conn, current, current.recover())
 
     def acknowledge(self, evidence: Submission, broker_order_id: str) -> Submission:
