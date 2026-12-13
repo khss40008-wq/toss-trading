@@ -161,6 +161,9 @@ td .actions { flex-wrap: nowrap; }
 .desk-readout dt { color: var(--muted); }
 .desk-readout dd { font-weight: 650; overflow-wrap: anywhere; text-align: right; }
 .desk-link { display: block; margin: 2px 10px; padding: 7px 0; font-size: 12px; }
+.terminal-summary.live-summary { display: none; }
+.live-desk .watch-select input { min-width: 0; }
+.live-desk .desk-rail { display: block; }
 .rail-performance { border-top: 1px solid var(--border); margin-top: 6px; }
 .blotter-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 5px 10px; border-bottom: 1px solid var(--border); }
 .blotter-head > span, .data-limit { color: var(--muted); font-size: 12px; }
@@ -195,6 +198,8 @@ td .actions { flex-wrap: nowrap; }
   .terminal-summary > div:nth-child(3) { border-left: 0; }
   .terminal-summary > div:nth-child(n+3) { border-top: 1px solid var(--border); }
   .terminal-summary span, .terminal-summary small { font-size: 11px; }
+  .terminal-summary.live-summary { display: grid; }
+  .live-account-balances { display: none; }
   .terminal-desk { gap: 8px; }
   .desk-watch { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .desk-watch .surface-head { border-bottom: 0; min-height: 44px; }

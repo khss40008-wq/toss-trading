@@ -7,12 +7,16 @@ import type { Candle } from "../shared/api";
 const kstDay = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Seoul" });
 const priceNumber = new Intl.NumberFormat("ko-KR", { maximumFractionDigits: 2 });
 const ranges = [20, 60, 120, 0] as const;
+type ChartBar = Pick<Candle, "as_of" | "bar_start_at" | "open" | "high" | "low" | "close" | "volume">
+  & Partial<Pick<Candle, "quality_status">>;
 
-function day(bar: Candle): string {
+function day(bar: ChartBar): string {
   return kstDay.format(new Date(bar.bar_start_at ?? bar.as_of));
 }
 
-export function TerminalChart({ candles, symbol }: { candles: Candle[]; symbol: string }) {
+export function TerminalChart({ candles, symbol, source = "합성" }: {
+  candles: ChartBar[]; symbol: string; source?: "합성" | "토스증권";
+}) {
   const chartNode = useRef<HTMLDivElement>(null);
   const chart = useRef<IChartApi | null>(null);
   const [windowSize, setWindowSize] = useState<number>(60);
@@ -76,9 +80,10 @@ export function TerminalChart({ candles, symbol }: { candles: Candle[]; symbol: 
         <span>고 <b>{decimalText(selected.high)}</b></span><span>저 <b>{decimalText(selected.low)}</b></span>
         <span>종 <b>{decimalText(selected.close)}</b></span><span>거래량 <b>{decimalText(selected.volume)}</b></span></>}
     </div>
-    <div className="terminal-chart" ref={chartNode} role="img" aria-label={`${symbol} 합성 일봉과 거래량 차트`} />
+    <div className="terminal-chart" ref={chartNode} role="img" aria-label={`${symbol} ${source} 일봉과 거래량 차트`} />
     <figcaption className="terminal-chart-footer">
-      <span>합성 데이터 · 서울 기준{selected ? ` · 품질 ${selected.quality_status}` : ""}</span>
+      <span>{source === "토스증권" ? "토스증권 · 원주가 · 당일 봉은 장중 변동" :
+        `합성 데이터 · 서울 기준${selected?.quality_status ? ` · 품질 ${selected.quality_status}` : ""}`}</span>
       <div className="chart-ranges" role="group" aria-label="일봉 값 이동">
         <button type="button" disabled={barIndex <= 0} onClick={() => setInspected(day(candles[barIndex - 1]))}>이전 봉</button>
         <button type="button" disabled={barIndex >= candles.length - 1} onClick={() => setInspected(day(candles[barIndex + 1]))}>다음 봉</button>

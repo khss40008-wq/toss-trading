@@ -4,7 +4,7 @@ import { Form, Panel, Select, Table, picked } from "../shared/ui";
 import { useResource } from "../shared/useResource";
 
 type Holding = { symbol: string; name: string; currency: string; quantity: string; market_value: string | null };
-type AccountRead = {
+export type AccountRead = {
   accounts: { key: string; label: string }[];
   selected: string | null;
   overview: { buying_power_krw: string; market_value_krw: string; market_value_usd: string | null; items: Holding[] } | null;

@@ -12,7 +12,7 @@ from sqlalchemy.engine import Engine
 
 from toss_trading.adapters.persistence.models import toss_daily_snapshot
 from toss_trading.adapters.toss.daily_history import (
-    DailyFeed, TossDailyHistory, _parse_bar, collect_daily_history,
+    DailyFeed, TossDailyHistory, collect_daily_history, parse_daily_bar,
 )
 from toss_trading.adapters.toss.read_client import _check_symbol
 from toss_trading.domain.decimal_utils import canonical_decimal
@@ -53,7 +53,7 @@ def _encode(history: TossDailyHistory) -> list[dict]:
 
 def _decode(symbol: str, collected_at: datetime, source: list[dict]) -> TossDailyHistory:
     _check_symbol(symbol)
-    candles = tuple(_parse_bar(value) for value in source)
+    candles = tuple(parse_daily_bar(value) for value in source)
     cutoff = collected_at.astimezone(timezone(timedelta(hours=9))).date()
     if (not candles or candles[-1].session_date >= cutoff
             or any(first.session_date >= second.session_date for first, second in zip(candles, candles[1:]))):

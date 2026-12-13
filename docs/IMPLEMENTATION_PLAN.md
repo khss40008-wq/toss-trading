@@ -1,5 +1,7 @@
 # 국내 일봉 Mock MVP 구현 계획
 
+이 문서는 합성 MVP 구현 이력을 보존한다. 후속 실계좌 운영 작업은 [실계좌 운영 우선순위](ROADMAP.md#실계좌-운영-우선순위)와 [이어받기 체크포인트](PROJECT_STATUS.md#이어받기-체크포인트)를 따른다.
+
 작성일: 2026-12-09. 대상: 승인된 국내 일봉 우선 MVP. 설계: [시스템 아키텍처](architecture/SYSTEM_ARCHITECTURE.md), [DB](architecture/DATABASE_DESIGN.md), [내부 API](architecture/API_DESIGN.md), [가상 주문 상태기계](architecture/ORDER_STATE_MACHINE.md). 이 문서는 다음 개발 단계의 작업 계약이며 현재 제품 코드를 구현하지 않는다.
 
 > 구현자는 각 작은 단위에서 **실패 테스트 → 최소 구현 → 통과 → 회귀 시험 → 리뷰·검증 기록**을 반복한다. 금융·보안 경계는 구현 담당자와 다른 리뷰어가 검토한다. 사용자는 독립 역할을 필요한 때만 쓰고 CTO가 통합한다.

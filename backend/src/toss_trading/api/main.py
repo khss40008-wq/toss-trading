@@ -21,6 +21,7 @@ from toss_trading.api.routes.strategies import install_strategy_routes
 from toss_trading.api.routes.toss_accounts import install_toss_account_routes
 from toss_trading.api.routes.toss_manual import install_toss_manual_routes
 from toss_trading.api.routes.toss_paper import install_toss_paper_routes
+from toss_trading.api.routes.toss_terminal import install_toss_terminal_routes
 from toss_trading.application.settings import Settings, load_settings
 from toss_trading.application.manual_live import ManualLive
 from toss_trading.application.toss_paper import TossPaperPreview
@@ -90,6 +91,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     market = TossPaperPreview(toss) if toss else None
     install_toss_paper_routes(router, engine, market)
     install_toss_account_routes(router, toss)
+    install_toss_terminal_routes(router, toss)
     install_toss_manual_routes(router, ManualLive(engine, toss, market, live_enabled=settings.toss_manual_live))
     app.include_router(router)
     return app

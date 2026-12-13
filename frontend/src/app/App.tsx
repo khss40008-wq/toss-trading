@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Backtests, Strategies } from "../features/research";
 import { Terminal } from "../features/terminal";
+import { LiveTerminal } from "../features/liveTerminal";
 import { Operations, Paper } from "../features/paper";
 import { TossPaper } from "../features/tossPaper";
 import { TossAccounts } from "../features/tossAccounts";
@@ -11,7 +12,7 @@ import { Field, Form, picked } from "../shared/ui";
 import { useResource } from "../shared/useResource";
 
 const pages = [
-  { id: "dashboard", label: "터미널", title: "거래 터미널", view: Terminal },
+  { id: "dashboard", label: "터미널", title: "거래 터미널", view: LiveTerminal },
   { id: "strategies", label: "전략", title: "전략 연구소", view: Strategies },
   { id: "backtests", label: "백테스트", title: "백테스트와 비교", view: Backtests },
   { id: "paper", label: "모의매매", title: "Paper 운용", view: Paper },
@@ -19,6 +20,7 @@ const pages = [
   { id: "toss-accounts", label: "실계좌 조회", title: "실계좌 보유 종목", view: TossAccounts },
   { id: "toss-manual", label: "실주문", title: "수동 실주문", view: TossManual },
   { id: "operations", label: "운영", title: "운영과 안전", view: Operations },
+  { id: "research-data", label: "합성 연구", title: "합성 데이터 연구", view: Terminal },
 ] as const;
 const mobilePages = new Set<string>(["dashboard", "paper", "toss-paper", "toss-accounts"]);
 
@@ -36,9 +38,10 @@ function Workbench({ session, logout }: { session: Session & { csrf_token: strin
   const [revision, setRevision] = useState(0);
   const [error, setError] = useState("");
   const [leaving, setLeaving] = useState(false);
-  const instruments = useResource<Page<Instrument>>("/market/instruments?limit=200", revision);
-  const strategies = useResource<Page<Strategy>>("/strategies?limit=200", revision);
-  const datasets = useResource<Page<Dataset>>("/datasets?limit=200", revision);
+  const research = ["strategies", "backtests", "paper", "research-data"].includes(page.id);
+  const instruments = useResource<Page<Instrument>>(research ? "/market/instruments?limit=200" : null, revision);
+  const strategies = useResource<Page<Strategy>>(research ? "/strategies?limit=200" : null, revision);
+  const datasets = useResource<Page<Dataset>>(research ? "/datasets?limit=200" : null, revision);
   useEffect(() => {
     const update = () => {
       setPage(currentPage());
@@ -48,7 +51,7 @@ function Workbench({ session, logout }: { session: Session & { csrf_token: strin
     return () => window.removeEventListener("hashchange", update);
   }, []);
   const View = page.view;
-  const mode = page.id === "toss-manual" ? "Live · 수동 주문" : page.id === "toss-accounts" ? "토스증권 · 읽기 전용" : page.id === "toss-paper" ? "실제 시세 · Paper 미리보기" : "합성 데이터 · Paper";
+  const mode = page.id === "toss-manual" ? "Live · 수동 주문" : page.id === "toss-accounts" || page.id === "dashboard" ? "토스증권 · 읽기 전용" : page.id === "toss-paper" ? "실제 시세 · Paper 미리보기" : page.id === "operations" ? "운영 상태" : "합성 데이터 · Paper";
   const subtitle = page.id === "toss-manual" ? "국내 지정가 매수·매도" : page.id === "toss-accounts" ? "보유 종목과 매수 가능 금액" : page.id === "toss-paper" ? "국내 주식 현재가" : "국내 일봉 시뮬레이션 · 원화 · KST";
   return <div className="app-shell">
     <a className="skip" href="#main-content" onClick={(event) => {

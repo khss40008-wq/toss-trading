@@ -210,7 +210,7 @@ class TossReadClient:
         return quantity
 
     def domestic_stocks(self, market: str) -> list:
-        if market not in {"KOSPI", "KOSDAQ"}:
+        if market not in {"KOSPI", "KOSDAQ", "KR_ETC"}:
             raise ValueError("unsupported domestic stock market")
         return self._get("/api/v1/stocks/all", list, {"market": market})
 

@@ -60,7 +60,7 @@ def _decimal(value: object) -> Decimal:
     return Decimal(value)
 
 
-def _parse_bar(raw: object) -> TossDailyBar:
+def parse_daily_bar(raw: object) -> TossDailyBar:
     try:
         if not isinstance(raw, dict) or raw["currency"] != "KRW":
             raise ValueError
@@ -98,7 +98,7 @@ def collect_daily_history(feed: DailyFeed, symbol: str, *, sessions: tuple[date,
         if (not isinstance(response, dict) or not isinstance(response.get("candles"), list)
                 or len(response["candles"]) > 200):
             raise HistoryError("PAGE_INVALID")
-        bars = tuple(_parse_bar(row) for row in response["candles"])
+        bars = tuple(parse_daily_bar(row) for row in response["candles"])
         if (any(left.source_timestamp <= right.source_timestamp for left, right in zip(bars, bars[1:]))
                 or (bars and bars[0].source_timestamp > before)):
             raise HistoryError("PAGE_ORDER_INVALID")
