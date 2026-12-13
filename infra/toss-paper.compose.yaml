@@ -1,0 +1,12 @@
+services:
+  app:
+    environment:
+      APP_TOSS_PAPER_PREVIEW: "true"
+      TOSS_CLIENT_ID: ${TOSS_CLIENT_ID:?Set TOSS_CLIENT_ID in the local shell}
+      TOSS_CLIENT_SECRET: ${TOSS_CLIENT_SECRET:?Set TOSS_CLIENT_SECRET in the local shell}
+    networks:
+      - default
+      - toss_paper_egress
+
+networks:
+  toss_paper_egress:

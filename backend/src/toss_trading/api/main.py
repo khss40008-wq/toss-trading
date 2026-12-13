@@ -11,13 +11,16 @@ from sqlalchemy.exc import SQLAlchemyError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from toss_trading.adapters.persistence.models import admin_user
+from toss_trading.adapters.toss.read_client import TossReadClient
 from toss_trading.api.auth import install_auth_routes
 from toss_trading.api.routes.backtests import install_backtest_routes
 from toss_trading.api.routes.market import install_market_routes
 from toss_trading.api.routes.operations import install_operations_routes
 from toss_trading.api.routes.paper import install_paper_routes
 from toss_trading.api.routes.strategies import install_strategy_routes
+from toss_trading.api.routes.toss_paper import install_toss_paper_routes
 from toss_trading.application.settings import Settings, load_settings
+from toss_trading.application.toss_paper import TossPaperPreview
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -79,5 +82,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     install_backtest_routes(router, engine)
     install_operations_routes(router, engine)
     install_paper_routes(router, engine)
+    credentials = settings.toss_paper_credentials
+    install_toss_paper_routes(router, TossPaperPreview(TossReadClient(credentials)) if credentials else None)
     app.include_router(router)
     return app

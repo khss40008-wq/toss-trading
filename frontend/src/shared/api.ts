@@ -24,7 +24,7 @@ const errors: Record<string, string> = {
   AUTH_REQUIRED: "관리자 로그인이 필요합니다.", FORBIDDEN: "이 요청을 승인할 수 없습니다. 다시 로그인해 주세요.",
   INVALID_REQUEST: "입력값을 확인해 주세요.", CONFLICT: "현재 상태나 기존 요청과 충돌합니다.",
   SAFETY_BLOCKED: "안전 조건에 따라 요청을 차단했습니다.", UNAVAILABLE: "서버에서 처리 결과를 확인하지 못했습니다.",
-  RATE_LIMITED: "로그인 요청이 너무 많습니다. 잠시 후 다시 시도해 주세요.",
+  RATE_LIMITED: "요청이 너무 많습니다. 잠시 후 다시 시도해 주세요.",
 };
 
 export class ApiError extends Error {

@@ -1,0 +1,63 @@
+from datetime import datetime, timedelta, timezone
+from decimal import Decimal
+from secrets import token_urlsafe
+
+from fastapi.testclient import TestClient
+
+from toss_trading.adapters.toss.probe import DomesticQuote
+from toss_trading.adapters.toss.read_client import Credentials
+from toss_trading.admin import bootstrap_admin
+from toss_trading.api import main
+from toss_trading.application.settings import Settings
+from toss_trading.application.toss_paper import PreviewResult
+from toss_trading.domain.paper.quote_execution import QuoteDecision
+
+
+def test_toss_paper_requires_admin_and_csrf_and_returns_only_preview(migrated_schema, monkeypatch):
+    engine, _ = migrated_schema
+    origin = "http://localhost"
+    password = token_urlsafe(28)
+    bootstrap_admin(engine, "admin", password)
+    quote = DomesticQuote("005930", datetime.now(timezone.utc) - timedelta(seconds=1), Decimal(69000))
+    calls = []
+
+    class Preview:
+        def __init__(self, client):
+            pass
+
+        def check(self, *args):
+            calls.append(args)
+            return PreviewResult(quote, QuoteDecision("PREVIEW_STARTED"), quote.observed_at)
+
+    monkeypatch.setattr(main, "TossPaperPreview", Preview)
+    settings = Settings(engine.url, origin, False, Credentials("fake-id", "fake-secret"))
+    with TestClient(main.create_app(settings)) as client:
+        url = "/api/v1/toss-paper"
+        body = {"symbol": "005930", "side": "BUY", "limit_price": "70000"}
+        assert client.get(url).status_code == 401
+        assert client.post(f"{url}/preview", json=body).status_code == 401
+        pre = client.get("/api/v1/session/csrf").json()["csrf_token"]
+        login = client.post("/api/v1/session", headers={"Origin": origin, "X-CSRF-Token": pre},
+                            json={"username": "admin", "password": password})
+        status = client.get(url)
+        assert status.json() == {"enabled": True}
+        assert status.headers["Cache-Control"] == "no-store"
+        assert client.post(f"{url}/preview", json=body).status_code == 403
+        headers = {"Origin": origin, "X-CSRF-Token": login.json()["csrf_token"]}
+        assert client.post(f"{url}/preview", headers=headers, json={**body, "account_seq": 1}).status_code == 422
+        assert not calls
+        result = client.post(f"{url}/preview", headers=headers, json=body)
+        assert result.status_code == 200
+        assert result.headers["Cache-Control"] == "no-store"
+        data = result.json()
+        assert data == {"mode": "PAPER_PREVIEW", "source": "TOSS", "symbol": "005930",
+                        "last_price": "69000", "observed_at": quote.observed_at.isoformat(),
+                        "started_at": quote.observed_at.isoformat(), "decision": "PREVIEW_STARTED",
+                        "simulated_price": None, "preview_token": data["preview_token"]}
+        started = data["started_at"]
+        follow_up = {**body, "started_at": started, "preview_token": data["preview_token"]}
+        assert client.post(f"{url}/preview", headers=headers, json={**body, "started_at": started}).status_code == 423
+        assert client.post(f"{url}/preview", headers=headers, json={**follow_up, "limit_price": "80000"}).status_code == 423
+        assert calls == [("005930", "BUY", Decimal(70000), None)]
+        assert client.post(f"{url}/preview", headers=headers, json=follow_up).status_code == 200
+        assert calls[-1] == ("005930", "BUY", Decimal(70000), quote.observed_at)

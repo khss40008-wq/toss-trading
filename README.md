@@ -41,6 +41,22 @@ uv run --project backend --locked python -m toss_trading.adapters.toss.probe --s
 
 공개 약관은 시세 이용을 본인 매매 목적으로 제한합니다. 과거 일봉의 로컬·백업 보존 기간은 공개 자료에서 확인되지 않아 운영 저장을 활성화하지 않습니다. [인증 가이드](https://developers.tossinvest.com/docs/auth), [공식 약관](https://home.tossinvest.com/ko/terms/v2?id=752).
 
+### 관리자 화면에서 실제 시세로 Paper 미리보기
+
+읽기 점검을 통과한 PC의 PowerShell에서 기존 로컬 Compose 프로젝트에 토스증권 미리보기를 추가할 수 있습니다. 키는 숨김 입력으로 받아 이 실행에만 전달합니다. 같은 키로 별도의 점검 프로세스를 동시에 실행하지 않습니다.
+
+```powershell
+$env:TOSS_CLIENT_ID = [System.Net.NetworkCredential]::new('', (Read-Host 'Toss Client ID' -AsSecureString)).Password
+$env:TOSS_CLIENT_SECRET = [System.Net.NetworkCredential]::new('', (Read-Host 'Toss Client Secret' -AsSecureString)).Password
+try {
+    docker compose --env-file infra/.env -p toss-mvp -f infra/app.compose.yaml -f infra/toss-paper.compose.yaml up -d --build --wait
+} finally {
+    Remove-Item Env:TOSS_CLIENT_ID, Env:TOSS_CLIENT_SECRET
+}
+```
+
+관리자로 로그인해 **실제 시세** 메뉴에서 종목과 지정가를 입력합니다. 정규장 연속 거래 시간에 미리보기를 시작한 뒤 **후속 시세 확인**으로 조건을 판정합니다. 종가 단일가 시작 시각을 확인할 수 없는 날은 판정하지 않습니다. 이 미리보기는 시세와 판정을 표시하며 주문·원장에 기록하지 않습니다. 기본 Compose 파일로 앱을 다시 생성하면 이 연결이 해제됩니다.
+
 ## 시작 전 읽을 문서
 
 | 문서 | 내용 |

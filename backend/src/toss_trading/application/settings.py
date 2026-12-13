@@ -1,12 +1,14 @@
-"""Fail-closed configuration for the synthetic-only application."""
+"""Application and opt-in Toss market preview configuration."""
 
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Mapping
 from urllib.parse import urlsplit
 
 from sqlalchemy.engine import URL, make_url
 from sqlalchemy.exc import ArgumentError
+
+from toss_trading.adapters.toss.read_client import Credentials
 
 
 @dataclass(frozen=True)
@@ -14,6 +16,7 @@ class Settings:
     database_url: URL
     allowed_origin: str
     secure_cookies: bool = True
+    toss_paper_credentials: Credentials | None = field(default=None, repr=False)
 
     def __post_init__(self) -> None:
         if self.database_url.drivername != "postgresql+psycopg" or not self.database_url.database:
@@ -55,4 +58,9 @@ def load_settings(environ: Mapping[str, str] | None = None) -> Settings:
     if raw_secure not in {"true", "false"}:
         raise ValueError("APP_SECURE_COOKIES must be true or false")
     secure = raw_secure == "true"
-    return Settings(database_url=database_url, allowed_origin=raw_origin, secure_cookies=secure)
+    toss_paper = values.get("APP_TOSS_PAPER_PREVIEW", "false").lower()
+    if toss_paper not in {"true", "false"}:
+        raise ValueError("APP_TOSS_PAPER_PREVIEW must be true or false")
+    credentials = Credentials.from_environment(values) if toss_paper == "true" else None
+    return Settings(database_url=database_url, allowed_origin=raw_origin, secure_cookies=secure,
+                    toss_paper_credentials=credentials)
