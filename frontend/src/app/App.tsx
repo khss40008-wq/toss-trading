@@ -3,6 +3,7 @@ import { Backtests, Dashboard, Strategies } from "../features/research";
 import { Operations, Paper } from "../features/paper";
 import { TossPaper } from "../features/tossPaper";
 import { TossAccounts } from "../features/tossAccounts";
+import { TossManual } from "../features/tossManual";
 import { ApiError, command, login, request } from "../shared/api";
 import type { Dataset, Instrument, Page, Session, Strategy } from "../shared/api";
 import { Field, Form, picked } from "../shared/ui";
@@ -15,6 +16,7 @@ const pages = [
   { id: "paper", label: "모의매매", title: "Paper 운용", view: Paper },
   { id: "toss-paper", label: "실제 시세", title: "토스증권 시세", view: TossPaper },
   { id: "toss-accounts", label: "실계좌 조회", title: "실계좌 보유 종목", view: TossAccounts },
+  { id: "toss-manual", label: "실주문", title: "수동 실주문", view: TossManual },
   { id: "operations", label: "운영", title: "운영과 안전", view: Operations },
 ] as const;
 
@@ -41,8 +43,8 @@ function Workbench({ session, logout }: { session: Session & { csrf_token: strin
     return () => window.removeEventListener("hashchange", update);
   }, []);
   const View = page.view;
-  const mode = page.id === "toss-accounts" ? "토스증권 · 읽기 전용" : page.id === "toss-paper" ? "실제 시세 · Paper 미리보기" : "합성 데이터 · Paper";
-  const subtitle = page.id === "toss-accounts" ? "보유 종목과 매수 가능 금액" : page.id === "toss-paper" ? "국내 주식 현재가" : "국내 일봉 시뮬레이션 · 원화 · KST";
+  const mode = page.id === "toss-manual" ? "Live · 수동 주문" : page.id === "toss-accounts" ? "토스증권 · 읽기 전용" : page.id === "toss-paper" ? "실제 시세 · Paper 미리보기" : "합성 데이터 · Paper";
+  const subtitle = page.id === "toss-manual" ? "국내 지정가 매수·매도" : page.id === "toss-accounts" ? "보유 종목과 매수 가능 금액" : page.id === "toss-paper" ? "국내 주식 현재가" : "국내 일봉 시뮬레이션 · 원화 · KST";
   return <>
     <a className="skip" href="#main-content" onClick={(event) => {
       event.preventDefault();

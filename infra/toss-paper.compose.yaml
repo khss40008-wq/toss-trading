@@ -2,6 +2,7 @@ services:
   app:
     environment:
       APP_TOSS_PAPER_PREVIEW: "true"
+      APP_TOSS_LIVE_MANUAL: ${APP_TOSS_LIVE_MANUAL:-false}
       TOSS_CLIENT_ID: ${TOSS_CLIENT_ID:?Set TOSS_CLIENT_ID in the local shell}
       TOSS_CLIENT_SECRET: ${TOSS_CLIENT_SECRET:?Set TOSS_CLIENT_SECRET in the local shell}
     networks:

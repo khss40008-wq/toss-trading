@@ -11,6 +11,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from toss_trading.adapters.persistence.models import job, paper_account, risk_event, system_event
 from toss_trading.api.auth import require_admin, require_admin_mutation
 from toss_trading.api.commands import CommandKey, idempotent_command
+from toss_trading.application.manual_live import lock_live_control
 from toss_trading.application.paper_commands import emergency_stop_all
 
 
@@ -64,6 +65,8 @@ def install_operations_routes(router: APIRouter, engine: Engine) -> None:
     def stop_all(key: CommandKey, admin: Annotated[tuple, Depends(require_admin_mutation)]):
         try:
             with engine.begin() as conn:
+                if not lock_live_control(conn):
+                    raise HTTPException(409, "LIVE_MANUAL_BUSY")
                 def mutate():
                     count = emergency_stop_all(conn, reason_code="ADMIN_STOP")
                     return None, {"confirmed": True, "stopped_accounts": count}

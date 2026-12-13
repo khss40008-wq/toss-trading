@@ -242,6 +242,9 @@ class TossReadClient:
             raise ValueError("invalid Toss order ID")
         return self._get(f"/api/v1/orders/{broker_order_id}", dict, account_seq=account_seq)
 
+    def open_orders(self, account_seq: int) -> dict:
+        return self._get("/api/v1/orders", dict, {"status": "OPEN"}, account_seq)
+
     def orders(self, account_seq: int, *, group: str, first_day: date, last_day: date,
                cursor: str | None = None) -> dict:
         if (group not in {"OPEN", "CLOSED"} or type(first_day) is not date or type(last_day) is not date

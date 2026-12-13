@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
+from decimal import Decimal
 from hashlib import sha256
 import json
 import re
@@ -15,7 +16,7 @@ from toss_trading.adapters.toss.order_adapter import (
 )
 from toss_trading.adapters.toss.read_client import BrokerError, TossReadClient, Transport, _exchange
 from toss_trading.domain.risk.dry_run import (
-    AccountEvidence, DryRunBlocked, LimitIntent, RiskLimits, TradingWindow, prepare_dry_run,
+    AccountEvidence, DryRunBlocked, LimitIntent, RiskLimits, TradingWindow, prepare_dry_run, prepare_manual_limit,
 )
 from toss_trading.domain.risk.execution_reconciliation import (
     ExecutionCheck, LedgerExecution, OrderReference, reconcile_execution,
@@ -87,7 +88,7 @@ def _mutation(intent: LimitIntent, operation: str, target: str | None = None) ->
 
 
 class TossLiveOrders:
-    """Own one dispatch attempt. The application has no entry point to enable this gateway."""
+    """Own one dispatch attempt. Runtime callers must enforce their approval boundary."""
 
     def __init__(self, journal: TossSubmissionJournal, reader: TossReadClient, *, live_enabled: bool = False,
                  transport: Transport = _live_https, clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
@@ -105,9 +106,36 @@ class TossLiveOrders:
             stamp = self._authorize(intent, approval, session, stopped)
             prepare_dry_run(intent, approval.limits, account.evidence, session, now=stamp)
 
+        return self._create(intent, authorize, account=account)
+
+    def create_attended(self, intent: LimitIntent, approval: LiveOrderApproval, account: ReconciledAccount,
+                        session: TradingWindow, *, verified_downside: Decimal) -> ManagedOrder:
+        if account.acknowledged_submissions != 0:
+            raise OrderBlocked("TOSS_ATTENDED_ORDER_REQUIRES_FRESH_JOURNAL")
+        if (not verified_downside.is_finite() or verified_downside <= 0
+                or verified_downside > approval.limits.max_daily_loss):
+            raise OrderBlocked("TOSS_ATTENDED_RISK_LIMIT")
+
+        def authorize():
+            stamp = self._authorize(intent, approval, session, False)
+            prepare_manual_limit(intent, approval.limits, account.evidence, session, now=stamp)
+
+        return self._create(intent, authorize, account=account)
+
+    def _create(self, intent: LimitIntent, authorize: Callable[[], None], *, account: ReconciledAccount) -> ManagedOrder:
         authorize()
         order = self._dispatch(_mutation(intent, "create"), authorize, account=account)
         return ManagedOrder(intent, order.broker_order_id)
+
+    def lookup_create(self, intent: LimitIntent) -> Submission | None:
+        try:
+            return self._journal.lookup(self.create_identity(intent))
+        except SubmissionBlocked:
+            return None
+
+    @staticmethod
+    def create_identity(intent: LimitIntent) -> Submission:
+        return _mutation(intent, "create").identity
 
     def modify(self, source: ManagedOrder, replacement: LimitIntent, approval: LiveOrderApproval,
                account: ReconciledAccount, session: TradingWindow, *, stopped: bool = True) -> ManagedOrder:

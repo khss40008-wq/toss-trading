@@ -45,7 +45,7 @@ class AccountEvidence:
     sellable_quantity: int
     symbol_exposure: Decimal
     account_exposure: Decimal
-    net_daily_pnl: Decimal
+    net_daily_pnl: Decimal | None
     pending_submission_unknown: bool
 
 
@@ -80,6 +80,17 @@ def _aware(value: object) -> bool:
 
 def prepare_dry_run(intent: LimitIntent, limits: RiskLimits | None, account: AccountEvidence,
                     session: TradingWindow, *, now: datetime, stopped: bool = False) -> DryRunProposal:
+    return _prepare(intent, limits, account, session, now=now, stopped=stopped, require_daily_pnl=True)
+
+
+def prepare_manual_limit(intent: LimitIntent, limits: RiskLimits, account: AccountEvidence,
+                          session: TradingWindow, *, now: datetime) -> DryRunProposal:
+    """First attended order with a separately verified per-order downside budget."""
+    return _prepare(intent, limits, account, session, now=now, stopped=False, require_daily_pnl=False)
+
+
+def _prepare(intent: LimitIntent, limits: RiskLimits | None, account: AccountEvidence,
+             session: TradingWindow, *, now: datetime, stopped: bool, require_daily_pnl: bool) -> DryRunProposal:
     if stopped is not False:
         raise DryRunBlocked("EMERGENCY_STOP")
     if limits is None:
@@ -119,12 +130,13 @@ def prepare_dry_run(intent: LimitIntent, limits: RiskLimits | None, account: Acc
         raise DryRunBlocked("POLICY_INVALID")
     if (any(not _bounded(value) or value < 0 for value in (
             account.available_cash, account.symbol_exposure, account.account_exposure))
-            or not _bounded(account.net_daily_pnl) or account.symbol_exposure > account.account_exposure
+            or (require_daily_pnl and not _bounded(account.net_daily_pnl))
+            or account.symbol_exposure > account.account_exposure
             or type(account.sellable_quantity) is not int or account.sellable_quantity < 0):
         raise DryRunBlocked("EVIDENCE_INVALID")
     with localcontext(Context(prec=48)):
         notional = intent.limit_price * intent.quantity
-        if account.net_daily_pnl <= -limits.max_daily_loss:
+        if require_daily_pnl and account.net_daily_pnl <= -limits.max_daily_loss:
             raise DryRunBlocked("DAILY_LOSS_LIMIT")
         if notional > limits.max_order:
             raise DryRunBlocked("ORDER_LIMIT")

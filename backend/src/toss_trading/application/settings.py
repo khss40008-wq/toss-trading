@@ -17,8 +17,11 @@ class Settings:
     allowed_origin: str
     secure_cookies: bool = True
     toss_paper_credentials: Credentials | None = field(default=None, repr=False)
+    toss_manual_live: bool = False
 
     def __post_init__(self) -> None:
+        if self.toss_manual_live and self.toss_paper_credentials is None:
+            raise ValueError("Toss credentials are required for manual live orders")
         if self.database_url.drivername != "postgresql+psycopg" or not self.database_url.database:
             raise ValueError("PostgreSQL psycopg database is required")
         try:
@@ -62,5 +65,8 @@ def load_settings(environ: Mapping[str, str] | None = None) -> Settings:
     if toss_paper not in {"true", "false"}:
         raise ValueError("APP_TOSS_PAPER_PREVIEW must be true or false")
     credentials = Credentials.from_environment(values) if toss_paper == "true" else None
+    manual = values.get("APP_TOSS_LIVE_MANUAL", "false").lower()
+    if manual not in {"true", "false"}:
+        raise ValueError("APP_TOSS_LIVE_MANUAL must be true or false")
     return Settings(database_url=database_url, allowed_origin=raw_origin, secure_cookies=secure,
-                    toss_paper_credentials=credentials)
+                    toss_paper_credentials=credentials, toss_manual_live=manual == "true")
