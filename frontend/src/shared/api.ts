@@ -51,11 +51,16 @@ export async function command<T>(path: string, token: string, data?: unknown, me
 
 export async function login(username: string, password: string): Promise<Session> {
   const pre = await request<{ csrf_token: string }>("/session/csrf");
-  return request<Session>("/session", {
-    method: "POST",
-    headers: { "Content-Type": "application/json", "X-CSRF-Token": pre.csrf_token },
-    body: JSON.stringify({ username, password }),
-  });
+  try {
+    return await request<Session>("/session", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-CSRF-Token": pre.csrf_token },
+      body: JSON.stringify({ username, password }),
+    });
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 401) throw new Error("관리자 아이디 또는 비밀번호가 일치하지 않습니다.");
+    throw error;
+  }
 }
 
 export function krTime(value: string | null) {

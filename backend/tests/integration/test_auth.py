@@ -12,6 +12,7 @@ from sqlalchemy.engine import URL
 
 from toss_trading.admin import BootstrapAlreadyConfigured, bootstrap_admin
 from toss_trading import admin as admin_cli
+from toss_trading.api import auth as auth_routes
 from toss_trading.api.main import create_app
 from toss_trading.application.settings import Settings
 from toss_trading.adapters.persistence.models import admin_session, admin_user, system_event
@@ -165,6 +166,57 @@ def test_local_cli_bootstrap_prompts_and_is_one_time(migrated_schema, monkeypatc
     with pytest.raises(BootstrapAlreadyConfigured):
         admin_cli.main()
     assert password not in capsys.readouterr().out
+
+
+def test_local_password_reset_keeps_account_and_revokes_old_sessions(auth_context, monkeypatch, capsys):
+    client, engine, password = auth_context
+    bootstrap_admin(engine, "admin", password)
+
+    def login(value):
+        csrf = client.get("/api/v1/session/csrf").json()["csrf_token"]
+        return client.post("/api/v1/session", headers={"Origin": ORIGIN, "X-CSRF-Token": csrf},
+                           json={"username": "admin", "password": value})
+
+    assert login(password).status_code == 200
+    with engine.connect() as conn:
+        user_id = conn.scalar(select(admin_user.c.id))
+    replacement = token_urlsafe(28)
+    settings = Settings(database_url=engine.url, allowed_origin=ORIGIN, secure_cookies=False)
+    monkeypatch.setattr(admin_cli, "load_settings", lambda: settings)
+    monkeypatch.setattr("builtins.input", lambda _: "admin")
+    monkeypatch.setattr(admin_cli.getpass, "getpass", lambda _: replacement)
+
+    admin_cli.main(["--reset-password"])
+
+    assert client.get("/api/v1/session").status_code == 401
+    assert login(password).status_code == 401
+    assert login(replacement).status_code == 200
+    with engine.connect() as conn:
+        assert conn.execute(select(admin_user.c.id)).scalar_one() == user_id
+        event = conn.execute(select(system_event.c.context_json).where(
+            system_event.c.message_code == "ADMIN_PASSWORD_RESET")).scalar_one()
+        assert event == {}
+    assert replacement not in capsys.readouterr().out
+
+
+def test_login_cannot_issue_session_after_password_changes_mid_request(auth_context, monkeypatch):
+    client, engine, password = auth_context
+    bootstrap_admin(engine, "admin", password)
+    hasher = auth_routes.PASSWORD_HASHER
+
+    class ChangeAfterVerify:
+        def verify(self, stored_hash, supplied_password):
+            verified = hasher.verify(stored_hash, supplied_password)
+            admin_cli.reset_admin_password(engine, "admin", token_urlsafe(28))
+            return verified
+
+    monkeypatch.setattr(auth_routes, "PASSWORD_HASHER", ChangeAfterVerify())
+    token = client.get("/api/v1/session/csrf").json()["csrf_token"]
+    response = client.post("/api/v1/session", headers={"Origin": ORIGIN, "X-CSRF-Token": token},
+                           json={"username": "admin", "password": password})
+    assert response.status_code == 401
+    with engine.connect() as conn:
+        assert conn.scalars(select(admin_session.c.id)).all() == []
 
 
 def test_invalid_login_body_does_not_echo_submitted_secret(auth_context):

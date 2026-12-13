@@ -145,6 +145,10 @@ def install_auth_routes(router: APIRouter, engine: Engine, settings: Settings):
         csrf_token = secrets.token_urlsafe(32)
         now = datetime.now(timezone.utc)
         with engine.begin() as conn:
+            current_hash = conn.scalar(select(admin_user.c.password_hash).where(
+                admin_user.c.id == row.id, admin_user.c.disabled_at.is_(None)).with_for_update())
+            if current_hash != stored_hash:
+                raise HTTPException(status_code=401, detail="invalid credentials")
             conn.execute(admin_session.insert().values(
                 id=uuid4(), user_id=row.id, token_hash=_digest(token),
                 created_at=now, expires_at=now + timedelta(seconds=SESSION_SECONDS),

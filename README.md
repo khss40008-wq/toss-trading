@@ -15,6 +15,8 @@ docker compose --env-file infra/.env -p toss-mvp -f infra/app.compose.yaml exec 
 
 두 번째 명령에서 관리자 이름과 비밀번호를 한 번 입력합니다. 이후 브라우저에서 로그인하고, 대시보드에서 합성 데이터를 생성한 뒤 전략과 버전을 등록합니다. Paper를 실행하려면 가상 계좌와 위험 정책을 먼저 만듭니다. 백테스트와 Paper 작업은 별도 worker가 처리합니다.
 
+관리자 비밀번호를 잊으면 로컬 Docker에 접근할 수 있는 터미널에서 `docker exec -it toss-mvp-app-1 /app/.venv/bin/python -m toss_trading.admin --reset-password`를 실행합니다. 기존 아이디와 새 비밀번호를 입력하면 비밀번호가 바뀌고 기존 관리자 로그인 세션이 취소됩니다.
+
 복구 대기 상태에서는 기존 원장과 가상 미체결 주문을 확인합니다. 예약을 해제한 뒤 동일 계좌에 새 실행을 승인하면 마지막 평가·원장 사건 이후부터 이어집니다. 전체 비상 정지는 DB에 유지되며 현재 관리자 화면에서는 해제할 수 없습니다.
 
 ## 백업 및 복원 확인
