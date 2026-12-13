@@ -33,6 +33,9 @@
 
 ## 작업 기록
 
+- `master` 단일 브랜치를 사용한다. Debian의 단일 운영 Compose와 테스트 DB는 분리한다. 배포 후보는 작업 트리 대신 테스트가 통과한 커밋에서 빌드한다. 서버 설정과 절차는 `docs/DEPLOYMENT.md`를 따른다.
+- 설치한 로컬 스킬과 `skills-lock.json`은 Git에서 제외한다. 저장소의 공통 지침과 `.codex/agents/` 역할 정의는 추적한다. `tossinvest-skill` 실행 금지는 위 안전 규칙을 따른다.
+
 - 진행 상태: `docs/PROJECT_STATUS.md`
 - 단계 계획: `docs/ROADMAP.md`
 - 주요 결정: `docs/DECISIONS.md`

@@ -2,7 +2,11 @@
 
 토스증권 공식 Open API를 활용하는 개인용 퀀트 주식 자동매매 플랫폼 프로젝트입니다.
 
-로컬 MVP에서 합성 일봉을 생성하고, 이동평균 전략을 등록해 백테스트와 모의매매를 실행할 수 있습니다. 브라우저 화면은 대시보드·전략·백테스트·모의매매·운영으로 구성되어 있습니다.
+기본 터미널은 토스증권을 연결하면 실제 보유종목, 현재가, 일봉을 표시합니다. 합성 데이터 기반 백테스트와 모의매매는 연구 메뉴에서 사용할 수 있습니다.
+
+## 개인 운영 방식
+
+Windows와 Debian에서 같은 비공개 GitHub `master` 브랜치로 개발합니다. Debian 홈 서버의 운영 Compose는 하나이며 테스트 DB는 분리합니다. 배포는 테스트를 통과한 커밋으로 수행합니다. 홈 서버 초기 설정과 자동 배포·복구 설계는 [Debian 배포 계획](docs/DEPLOYMENT.md)을 따릅니다.
 
 ## 로컬 실행
 
@@ -13,7 +17,7 @@ docker compose --env-file infra/.env -p toss-mvp -f infra/app.compose.yaml up -d
 docker compose --env-file infra/.env -p toss-mvp -f infra/app.compose.yaml exec app /app/.venv/bin/python -m toss_trading.admin
 ```
 
-두 번째 명령에서 관리자 이름과 비밀번호를 한 번 입력합니다. 이후 브라우저에서 로그인하고, 대시보드에서 합성 데이터를 생성한 뒤 전략과 버전을 등록합니다. Paper를 실행하려면 가상 계좌와 위험 정책을 먼저 만듭니다. 백테스트와 Paper 작업은 별도 worker가 처리합니다.
+두 번째 명령에서 관리자 이름과 비밀번호를 한 번 입력합니다. 이후 브라우저에서 로그인합니다. 합성 시뮬레이션은 **합성 연구** 메뉴에서 데이터를 생성한 뒤 사용할 수 있습니다. Paper를 실행하려면 가상 계좌와 위험 정책을 먼저 만듭니다. 백테스트와 Paper 작업은 별도 worker가 처리합니다.
 
 관리자 비밀번호를 잊으면 로컬 Docker에 접근할 수 있는 터미널에서 `docker exec -it toss-mvp-app-1 /app/.venv/bin/python -m toss_trading.admin --reset-password`를 실행합니다. 기존 아이디와 새 비밀번호를 입력하면 비밀번호가 바뀌고 기존 관리자 로그인 세션이 취소됩니다.
 
@@ -21,12 +25,13 @@ docker compose --env-file infra/.env -p toss-mvp -f infra/app.compose.yaml exec 
 
 ## 백업 및 복원 확인
 
-다음은 **로컬 테스트 DB에 대한 복원 시험**입니다. 백업은 PostgreSQL 컨테이너 안의 요청된 경로에 만들고, 복원은 새 시험 DB로 수행합니다. 백업 파일은 관리자 해시와 가상 계좌 기록을 포함하므로 Git 밖에 보관합니다.
+다음 명령은 운영과 별도의 `toss-trading-test` Compose에서 복원 절차를 시험합니다. 먼저 별도 비밀번호를 담은 테스트 환경 파일로 `infra/compose.yaml`의 테스트 PostgreSQL을 기동합니다. 백업은 테스트 컨테이너 안에 만들고 새 시험 DB로 복원합니다. 운영 백업은 Git 밖에 암호화해 보관합니다.
 
 ```powershell
-docker compose --env-file infra/.env -p toss-mvp -f infra/app.compose.yaml exec -T postgres pg_dump -U toss_trading -Fc -f /tmp/toss-trading.dump toss_trading
-docker compose --env-file infra/.env -p toss-mvp -f infra/app.compose.yaml exec -T postgres createdb -U toss_trading toss_restore_drill
-docker compose --env-file infra/.env -p toss-mvp -f infra/app.compose.yaml exec -T postgres pg_restore -U toss_trading --exit-on-error -d toss_restore_drill /tmp/toss-trading.dump
+$testEnv = Join-Path $env:USERPROFILE '.config/toss-trading/test.env'
+docker compose --env-file $testEnv -p toss-trading-test -f infra/compose.yaml exec -T postgres pg_dump -U toss_trading_test -Fc -f /tmp/toss-trading-test.dump toss_trading_test
+docker compose --env-file $testEnv -p toss-trading-test -f infra/compose.yaml exec -T postgres createdb -U toss_trading_test toss_restore_drill
+docker compose --env-file $testEnv -p toss-trading-test -f infra/compose.yaml exec -T postgres pg_restore -U toss_trading_test --exit-on-error -d toss_restore_drill /tmp/toss-trading-test.dump
 ```
 
 ## 토스증권 읽기 전용 연결 점검

@@ -137,3 +137,8 @@
 - 날짜: 2026-12-12
 - 결정: 앱은 프론트엔드 정적 빌드와 API를 동일 출처에서 제공한다. 앱·worker·PostgreSQL은 외부 경로가 없는 내부 네트워크에 두고, 고정 upstream의 Nginx가 호스트 loopback에만 게시된다. 운영 데이터 볼륨은 테스트 DB Compose와 분리한다.
 - 근거: Windows Docker Desktop에서 내부 네트워크에만 연결한 앱을 직접 게시하면 호스트에서 연결할 수 없었다. ingress 추가 뒤 Playwright 접속과 worker의 기본 경로 부재를 확인했다. [Docker Compose 네트워크](https://docs.docker.com/reference/compose-file/networks/), [Nginx 공식 이미지](https://hub.docker.com/_/nginx/).
+
+## D-024 개인용 단일 서버 운영과 스킬 관리
+
+- Debian 한 대에서 운영 Compose 하나를 실행한다. `master`의 커밋을 기준으로 테스트 DB를 분리해 검증하며, Tailscale Serve로 관리자 화면에 접근한다. 최초 구축은 새 운영 DB와 새 관리자 계정으로 시작한다. 배포 이후 실거래 활성화는 운영자의 별도 승인에 따른다. [배포 계획](DEPLOYMENT.md)
+- 설치된 스킬과 잠금 파일은 로컬 개발 도구에 속한다. `skills-lock.json`은 개인이 설치한 스킬의 상태를 기록하며 Compose나 테스트가 소비하지 않는다. 이번부터 `.agents/skills/`와 잠금 파일 모두 Git에서 제외하고, 기존 프로젝트 지침과 역할 정의는 추적한다.
