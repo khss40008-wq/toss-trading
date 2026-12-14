@@ -70,7 +70,7 @@ def test_concurrent_reads_share_token_and_expiry_uses_monotonic_clock():
     transport = Transport(token(), *replies, token("renewed"), (200, {"result": []}))
     adapter = client(transport, lambda: now[0])
     with ThreadPoolExecutor(max_workers=8) as pool:
-        assert list(pool.map(lambda _: adapter.accounts(), range(8))) == [[]] * 8
+        assert list(pool.map(lambda _: adapter.domestic_prices(("005930",)), range(8))) == [[]] * 8
     assert sum(method == "POST" for method, *_ in transport.calls) == 1
     now[0] = 60
     adapter.accounts()
@@ -181,3 +181,28 @@ def test_order_and_fill_history_uses_get_only_and_validates_account():
     assert transport.calls[-1][:2] == ("GET", "/api/v1/orders/opaque-id")
     assert transport.calls[-1][2]["X-Tossinvest-Account"] == "9"
     assert parse_qs(urlsplit(transport.calls[-2][1]).query)["cursor"] == ["a+b"]
+def test_order_history_serializes_concurrent_reads_at_one_per_second():
+    now = 0.0
+    calls = []
+
+    def wait(delay):
+        nonlocal now
+        now += delay
+
+    def transport(method, path, headers, body):
+        if method == "POST":
+            return 200, {"access_token": "fixture", "token_type": "Bearer", "expires_in": 300}
+        assert method == "GET"
+        if calls:
+            assert now - calls[-1] >= 1
+        calls.append(now)
+        return 200, {"result": {"orders": [], "hasNext": False, "nextCursor": None}}
+
+    day = date(2026, 12, 14)
+    client = TossReadClient(Credentials("fake", "fake"), transport=transport, clock=lambda: now, wait=wait)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        futures = [pool.submit(client.open_orders, 1),
+                   pool.submit(client.orders, 1, group="CLOSED", first_day=day, last_day=day)]
+        for future in futures:
+            assert future.result()["orders"] == []
+    assert len(calls) == 2

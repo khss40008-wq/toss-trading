@@ -2,7 +2,7 @@ from datetime import date
 
 import pytest
 
-from toss_trading.adapters.toss.probe import ProbeBlocked
+from toss_trading.adapters.toss.read_client import BrokerError
 from toss_trading.api.routes.toss_accounts import AccountView
 
 
@@ -37,7 +37,7 @@ def test_single_account_returns_allowlisted_fields_only():
 def test_multiple_accounts_require_a_stable_opaque_selection():
     feed = Feed()
     feed.accounts = lambda: [{"accountSeq": n, "accountType": "BROKERAGE"} for n in (20, 10)]
-    view = AccountView(feed, clock=iter((0, 2)).__next__)
+    view = AccountView(feed)
     result = view.read(None)
     assert result["overview"] is None and feed.read_accounts == []
     selected = result["accounts"][1]["key"]
@@ -61,7 +61,7 @@ def test_order_view_exposes_aggregate_fills_and_reports_truncated_history():
         return {"orders": [report], "hasNext": True, "nextCursor": "private-cursor"}
 
     feed.orders = closed
-    view = AccountView(feed, clock=iter((0, 2)).__next__)
+    view = AccountView(feed)
     result = view.read(None, orders_through=last_day)
     assert result["orders"]["closed_from"] == first_day.isoformat()
     assert result["orders"]["closed_truncated"] is True
@@ -70,5 +70,38 @@ def test_order_view_exposes_aggregate_fills_and_reports_truncated_history():
     assert "private" not in str(result) and not feed.read_accounts
 
     report["execution"]["filledQuantity"] = "6"
-    with pytest.raises(ProbeBlocked, match="ORDER_DATA_INVALID"):
-        view.read(result["selected"], orders_through=last_day)
+    invalid = view.read(result["selected"], orders_through=last_day)["orders"]
+    assert invalid["closed_error"] == "INVALID" and invalid["closed"] == []
+
+
+@pytest.mark.parametrize("terminal", ["FILLED", "CANCELED"])
+def test_transition_duplicates_and_partial_read(terminal):
+    feed = Feed()
+    day = date(2026, 12, 13)
+    row = {"orderId": "only-one", "symbol": "005930", "side": "BUY", "status": "PENDING",
+           "orderType": "LIMIT", "price": "1000", "quantity": "1", "currency": "KRW",
+           "orderedAt": "2026-12-11T10:00:00+09:00",
+           "execution": {"filledQuantity": "0", "averageFilledPrice": None, "filledAt": None}}
+    ended = {**row, "status": terminal}
+    if terminal == "FILLED":
+        ended["execution"] = {"filledQuantity": "1", "averageFilledPrice": "1000", "filledAt": None}
+
+    def page(*rows):
+        return {"orders": list(rows), "hasNext": False, "nextCursor": None}
+
+    feed.open_orders = lambda _: page(row)
+    feed.orders = lambda *args, **kwargs: page(ended)
+    view = AccountView(feed)
+    result = view.read(None, orders_through=day)["orders"]
+    assert result["open"] == [] and result["closed"][0]["status"] == terminal
+    feed.open_orders = lambda _: page(row, row)
+    result = view.read(None, orders_through=day)["orders"]
+    assert result["open_error"] == "INVALID" and len(result["closed"]) == 1
+
+    def rate_limited(*args, **kwargs):
+        raise BrokerError("TOSS_RATE_LIMITED", 429)
+
+    feed.open_orders = lambda _: page(row)
+    feed.orders = rate_limited
+    result = view.read(None, orders_through=day)["orders"]
+    assert result["closed_error"] == "RATE_LIMITED" and len(result["open"]) == 1

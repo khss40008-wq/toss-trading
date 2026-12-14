@@ -8,6 +8,7 @@ type BrokerOrder = {
   ordered_at: string; filled_at: string | null;
 };
 type OrderHistory = {
+  open_error: string | null; closed_error: string | null;
   open: BrokerOrder[]; closed: BrokerOrder[]; closed_truncated: boolean; closed_from: string; closed_to: string;
 };
 const labels: Record<string, string> = {PENDING: "접수", PARTIAL_FILLED: "부분 체결", PENDING_CANCEL: "취소 대기",
@@ -17,9 +18,9 @@ const labels: Record<string, string> = {PENDING: "접수", PARTIAL_FILLED: "부�
 export function TossOrderHistory({ token, accountKey }: { token: string; accountKey: string }) {
   const [tab, setTab] = useState<"open" | "closed">("open");
   const [refresh, setRefresh] = useState(0);
-  const [result, setResult] = useState<{ revision: number; orders: OrderHistory | null }>();
+  const [result, setResult] = useState<{ revision: number; orders: OrderHistory | null; failed?: boolean }>();
   const current = result?.revision === refresh ? result : undefined;
-  const history = current?.orders;
+  const history = result?.orders;
 
   useEffect(() => {
     if (!refresh) return;
@@ -29,9 +30,13 @@ export function TossOrderHistory({ token, accountKey }: { token: string; account
       headers: { "Content-Type": "application/json", "X-CSRF-Token": token },
       body: JSON.stringify({ key: accountKey }),
     }).then(({ orders }) => {
-      if (!controller.signal.aborted) setResult({ revision: refresh, orders });
+      if (!controller.signal.aborted) setResult((previous) => orders?.open_error && orders.closed_error && previous?.orders
+        ? { revision: refresh, orders: previous.orders, failed: true }
+        : { revision: refresh, orders, failed: orders === null });
     }).catch(() => {
-      if (!controller.signal.aborted) setResult({ revision: refresh, orders: null });
+      if (!controller.signal.aborted) setResult((previous) => ({
+        revision: refresh, orders: previous?.orders ?? null, failed: true,
+      }));
     });
     return () => controller.abort();
   }, [accountKey, refresh, token]);
@@ -43,8 +48,12 @@ export function TossOrderHistory({ token, accountKey }: { token: string; account
         {history ? "새로고침" : "주문 조회"}
       </button></header>
     {pending && <p className="empty" role="status">주문 조회 중…</p>}
-    {current && !history && <p className="empty" role="alert">토스증권 주문 내역을 확인하지 못했습니다.</p>}
-    {history && <><div className="blotter-head"><div className="chart-ranges" role="group" aria-label="실계좌 주문 상태">
+    {current?.failed && <p className="empty" role="alert">{history
+      ? "주문 갱신 실패 · 이전 조회 결과를 표시합니다." : "토스증권 주문 내역을 확인하지 못했습니다."}</p>}
+    {history && <>{(history.open_error || history.closed_error) && <p className="empty" role="alert">
+      주문 조회가 불완전합니다. {history.open_error && "미체결 조회 실패. "}{history.closed_error && "종료 주문 조회 실패. "}
+      {(history.open_error === "RATE_LIMITED" || history.closed_error === "RATE_LIMITED") && "호출 제한이 해제된 뒤 다시 조회하세요."}
+    </p>}<div className="blotter-head"><div className="chart-ranges" role="group" aria-label="실계좌 주문 상태">
       <button type="button" aria-pressed={tab === "open"} onClick={() => setTab("open")}>미체결</button>
       <button type="button" aria-pressed={tab === "closed"} onClick={() => setTab("closed")}>종료·체결</button>
     </div><span>{tab === "open" ? "토스증권 미결 주문" : `${history.closed_from} ~ ${history.closed_to} 접수 기준`}</span></div>

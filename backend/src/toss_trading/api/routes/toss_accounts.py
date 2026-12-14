@@ -4,9 +4,6 @@ from datetime import date, datetime, timedelta, timezone
 from hmac import digest
 import re
 from secrets import token_bytes
-from threading import Lock
-from time import monotonic
-from typing import Callable
 
 from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, ConfigDict, Field
@@ -19,26 +16,14 @@ _KST = timezone(timedelta(hours=9))
 
 
 class AccountView:
-    def __init__(self, client: TossReadClient, *, clock: Callable[[], float] = monotonic) -> None:
+    def __init__(self, client: TossReadClient) -> None:
         self._client = client
-        self._clock = clock
         self._key = token_bytes(32)
-        self._lock = Lock()
-        self._next_request = float("-inf")
 
     def read(self, selected: str | None, *, orders_through: date | None = None) -> dict:
-        if not self._lock.acquire(blocking=False):
-            raise BrokerError("TOSS_ACCOUNT_WAIT", 429)
-        try:
-            now = self._clock()
-            if now < self._next_request:
-                raise BrokerError("TOSS_ACCOUNT_WAIT", 429)
-            self._next_request = now + 1
-            return self._read(selected, orders_through)
-        finally:
-            self._lock.release()
+        return self._read(selected, orders_through)
 
-    def _read(self, selected: str | None, orders_through: date | None) -> dict:
+    def choices(self, selected: str | None = None) -> tuple[dict, int | None]:
         rows = self._client.accounts()
         if any(not isinstance(row, dict) or row.get("accountType") != "BROKERAGE"
                or type(row.get("accountSeq")) is not int or not 0 < row["accountSeq"] < 2**63 for row in rows):
@@ -53,7 +38,10 @@ class AccountView:
         if selected is not None and selected not in account_keys:
             raise ProbeBlocked("ACCOUNT_SELECTION_INVALID")
         result = {"accounts": choices, "selected": selected}
-        account = account_keys.get(selected)
+        return result, account_keys.get(selected)
+
+    def _read(self, selected: str | None, orders_through: date | None) -> dict:
+        result, account = self.choices(selected)
         if orders_through is not None:
             result["orders"] = self._orders(account, orders_through) if account is not None else None
         else:
@@ -62,36 +50,38 @@ class AccountView:
 
     def _orders(self, account: int, last_day: date) -> dict:
         first_day = last_day - timedelta(days=6)
-        active = self._client.open_orders(account)
-        closed = self._client.orders(account, group="CLOSED", first_day=first_day, last_day=last_day)
-        try:
-            if active["hasNext"] is not False or active["nextCursor"] is not None:
-                raise ValueError
-            truncated, cursor = closed["hasNext"], closed["nextCursor"]
-            if type(truncated) is not bool or (truncated and (not isinstance(cursor, str) or not cursor)):
-                raise ValueError
-            if not truncated and cursor is not None:
-                raise ValueError
-            if not isinstance(active["orders"], list) or not isinstance(closed["orders"], list):
-                raise ValueError
-            if len(closed["orders"]) > 100:
-                raise ValueError
-            seen = set()
-            def items(page: dict) -> list[dict]:
-                result = []
-                for report in page["orders"]:
+        def page(fetch, *, closed):
+            try:
+                payload = fetch()
+                truncated, cursor = payload["hasNext"], payload["nextCursor"]
+                if type(truncated) is not bool or (not closed and truncated):
+                    raise ValueError
+                if (truncated and (not isinstance(cursor, str) or not cursor)) or (not truncated and cursor is not None):
+                    raise ValueError
+                rows = payload["orders"]
+                if not isinstance(rows, list) or (closed and len(rows) > 100):
+                    raise ValueError
+                items = {}
+                for report in rows:
                     order_id = _text(report["orderId"], r"[A-Za-z0-9_-]{1,256}")
-                    if order_id in seen:
+                    if order_id in items:
                         raise ValueError
-                    seen.add(order_id)
                     key = digest(self._key, f"order:{account}:{order_id}".encode(), "sha256").hex()
-                    result.append(_order(report, key))
-                return result
+                    items[order_id] = _order(report, key)
+                return items, truncated, None
+            except BrokerError as error:
+                return {}, False, "RATE_LIMITED" if error.status == 429 else "UNAVAILABLE"
+            except (AttributeError, KeyError, TypeError, ValueError, OverflowError):
+                return {}, False, "INVALID"
 
-            return {"open": items(active), "closed": items(closed), "closed_truncated": truncated,
-                    "closed_from": first_day.isoformat(), "closed_to": last_day.isoformat()}
-        except (AttributeError, KeyError, TypeError, ValueError, OverflowError):
-            raise ProbeBlocked("ORDER_DATA_INVALID") from None
+        active, _, open_error = page(lambda: self._client.open_orders(account), closed=False)
+        closed, truncated, closed_error = page(
+            lambda: self._client.orders(account, group="CLOSED", first_day=first_day, last_day=last_day),
+            closed=True)
+        return {"open": [row for order_id, row in active.items() if order_id not in closed],
+                "closed": list(closed.values()), "closed_truncated": truncated,
+                "open_error": open_error, "closed_error": closed_error,
+                "closed_from": first_day.isoformat(), "closed_to": last_day.isoformat()}
 
     def _overview(self, seq: int) -> dict:
         holdings = self._client.holdings(seq)
@@ -197,3 +187,16 @@ def install_toss_account_routes(router: APIRouter, client: TossReadClient | None
     @router.post("/toss-accounts/orders", dependencies=[Depends(require_admin_mutation)])
     def read_orders(body: AccountSelection, response: Response):
         return snapshot(body, response, datetime.now(_KST).date())
+
+    @router.get("/toss-accounts/choices", dependencies=[Depends(require_admin)])
+    def choices(response: Response):
+        if view is None:
+            raise HTTPException(503, "Toss account reads are disabled")
+        try:
+            result, _ = view.choices()
+        except BrokerError as error:
+            raise HTTPException(429 if error.status == 429 else 503, "Toss accounts unavailable") from None
+        except ProbeBlocked:
+            raise HTTPException(423, "Toss account data invalid") from None
+        response.headers["Cache-Control"] = "no-store"
+        return result

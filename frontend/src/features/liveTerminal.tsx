@@ -17,7 +17,8 @@ export function LiveTerminal({ token, revision }: { token: string; revision: num
   const [symbol, setSymbol] = useState("");
   const [query, setQuery] = useState("");
   const [accountKey, setAccountKey] = useState("");
-  const [account, setAccount] = useState<AccountRead>();
+  const [balance, setBalance] = useState<{ key: string; overview: AccountRead["overview"] }>();
+  const [choicesRevision, setChoicesRevision] = useState(0);
   const [accountError, setAccountError] = useState(false);
   const [accountRevision, setAccountRevision] = useState(0);
   const [marketRevision, setMarketRevision] = useState(0);
@@ -25,26 +26,30 @@ export function LiveTerminal({ token, revision }: { token: string; revision: num
   const enabled = config.data?.enabled === true && !config.error;
   const stocks = useResource<Stock[]>(enabled ? "/toss-terminal/stocks" : null, marketRevision);
 
+  const choices = useResource<Pick<AccountRead, "accounts" | "selected">>(
+    enabled ? "/toss-accounts/choices" : null, choicesRevision);
+  const account = choices.error ? undefined : choices.data;
+  const selected = account?.accounts.some(({ key }) => key === accountKey) ? accountKey : account?.selected;
   useEffect(() => {
-    if (!enabled) return;
+    if (!selected) return;
     setAccountError(false);
-    setAccount((current) => current && { ...current, overview: null });
+    setBalance(undefined);
     const controller = new AbortController();
     const timer = setTimeout(() => {
       void request<AccountRead>("/toss-accounts/overview", {
         method: "POST", signal: controller.signal,
         headers: { "Content-Type": "application/json", "X-CSRF-Token": token },
-        body: JSON.stringify({ key: accountKey || null }),
+        body: JSON.stringify({ key: selected }),
       }).then((result) => {
-        if (!controller.signal.aborted) setAccount(result);
+        if (!controller.signal.aborted) setBalance({ key: selected, overview: result.selected === selected ? result.overview : null });
       }).catch(() => {
         if (!controller.signal.aborted) setAccountError(true);
       });
     }, 0);
     return () => { clearTimeout(timer); controller.abort(); };
-  }, [enabled, token, accountKey, accountRevision]);
+  }, [selected, token, accountRevision]);
 
-  const overview = account?.overview;
+  const overview = balance?.key === selected ? balance?.overview : undefined;
   const holdings = (overview?.items ?? []).filter((item) => item.currency === "KRW" && domestic(item.symbol));
   const defaultSymbol = holdings[0]?.symbol ?? (stocks.data?.find((item) => item.symbol === "005930") ?? stocks.data?.[0])?.symbol;
   const active = symbol || defaultSymbol;
@@ -96,16 +101,16 @@ export function LiveTerminal({ token, revision }: { token: string; revision: num
     <aside className="desk-rail surface" aria-labelledby="live-account">
       <header className="surface-head"><h2 id="live-account">실계좌</h2><a href="#toss-accounts">상세 보기</a></header>
       <div className="watch-select">
-        {account && account.accounts.length > 1 && <Select label="조회 계좌" name="live-account" value={accountKey}
+        {account && account.accounts.length > 1 && <Select label="조회 계좌" name="live-account" value={selected ?? ""}
           options={[{ id: "", text: "계좌를 선택하세요" }, ...account.accounts.map(({ key, label }) => ({ id: key, text: label }))]}
-          onChange={(key) => { setAccount((current) => current && { ...current, overview: null }); setAccountKey(key); }} />}
+          onChange={(key) => { setAccountError(false); setAccountKey(key); }} />}
         <button type="button" className="secondary" onClick={() => {
-          if (accountError) setAccountKey("");
+          if (choices.error) setChoicesRevision((value) => value + 1);
           setAccountRevision((value) => value + 1);
         }}>계좌 새로고침</button>
       </div>
-      {accountError && <p className="empty" role="alert">실계좌를 조회하지 못했습니다.</p>}
-      {!account && !accountError && <p className="empty" role="status">실계좌 조회 중…</p>}
+      {(choices.error || (selected && accountError)) && <p className="empty" role="alert">실계좌를 조회하지 못했습니다.</p>}
+      {!account && !choices.error && <p className="empty" role="status">실계좌 조회 중…</p>}
       {account?.accounts.length === 0 && <p className="empty">조회 가능한 위탁계좌가 없습니다.</p>}
       {overview && <><dl className="desk-readout live-account-balances">
         <div><dt>원화 매수 가능</dt><dd>{won(overview.buying_power_krw)}</dd></div>
@@ -117,6 +122,6 @@ export function LiveTerminal({ token, revision }: { token: string; revision: num
       </div></>}
     </aside>
   </div>
-    {overview && account.selected && <TossOrderHistory key={account.selected} accountKey={account.selected} token={token} />}
+    {selected && <TossOrderHistory key={selected} accountKey={selected} token={token} />}
   </div>;
 }

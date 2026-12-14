@@ -1,6 +1,5 @@
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
-from itertools import count
 from secrets import token_urlsafe
 from uuid import uuid4
 
@@ -12,7 +11,6 @@ from toss_trading.adapters.toss.probe import DomesticQuote
 from toss_trading.adapters.toss.read_client import Credentials
 from toss_trading.admin import bootstrap_admin
 from toss_trading.api import main
-from toss_trading.api.routes import toss_accounts
 from toss_trading.application.settings import Settings
 from toss_trading.application.toss_paper import MarketSample, PreviewResult
 from toss_trading.domain.paper.quote_execution import QuoteDecision
@@ -42,8 +40,6 @@ def test_toss_order_history_requires_operator_session_and_selected_account(migra
             assert (last_day - first_day).days == 6
             return {"orders": [], "hasNext": False, "nextCursor": None}
 
-    view_type = toss_accounts.AccountView
-    monkeypatch.setattr(toss_accounts, "AccountView", lambda feed: view_type(feed, clock=count(0, 2).__next__))
     monkeypatch.setattr(main, "TossReadClient", FakeToss)
     settings = Settings(engine.url, origin, False, Credentials("fake-id", "fake-secret"))
     path = "/api/v1/toss-accounts/orders"

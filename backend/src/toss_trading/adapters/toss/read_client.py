@@ -7,8 +7,8 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timezone
 from email.utils import parsedate_to_datetime
 from decimal import Decimal
-from threading import Lock
-from time import monotonic
+from threading import BoundedSemaphore, Lock
+from time import monotonic, sleep
 from typing import Callable, Mapping
 from urllib.parse import urlencode
 
@@ -108,10 +108,14 @@ class TossReadClient:
     """Own one process-local token cache per Toss client credential."""
 
     def __init__(self, credentials: Credentials, *, transport: Transport = _https,
-                 clock: Callable[[], float] = monotonic) -> None:
+                 clock: Callable[[], float] = monotonic, wait: Callable[[float], None] = sleep) -> None:
         self._credentials = credentials
         self._transport = transport
         self._clock = clock
+        self._wait = wait
+        self._next_read: dict[str, float] = {}
+        self._read_locks = {group: Lock() for group in ("ACCOUNT", "ORDER_HISTORY")}
+        self._read_slots = {group: BoundedSemaphore(2) for group in self._read_locks}
         self._token: _Token | None = None
         self._lock = Lock()
         self._send_lock = Lock()
@@ -132,6 +136,26 @@ class TossReadClient:
                 self._limited_until = self._clock() + 60
                 raise BrokerError("TOSS_RATE_LIMITED", 429)
             return response
+
+    def _send_read(self, path: str, target: str, headers: dict[str, str]):
+        group = ("ORDER_HISTORY" if path == "/api/v1/orders" or _ORDER_DETAIL.fullmatch(path)
+                 else "ACCOUNT" if path == "/api/v1/accounts" else None)
+        if group is None:
+            return self._send("GET", target, headers, None)
+        slots = self._read_slots[group]
+        if not slots.acquire(blocking=False):
+            raise BrokerError("TOSS_READ_BUSY", 429)
+        try:
+            with self._read_locks[group]:
+                delay = self._next_read.get(group, 0.0) - self._clock()
+                if delay > 0:
+                    self._wait(delay)
+                try:
+                    return self._send("GET", target, headers, None)
+                finally:
+                    self._next_read[group] = self._clock() + 1.05
+        finally:
+            slots.release()
 
     def _access_token(self, rejected: _Token | None = None) -> _Token:
         with self._lock:
@@ -174,10 +198,10 @@ class TossReadClient:
             headers["X-Tossinvest-Account"] = str(account_seq)
         target = f"{path}?{urlencode(query)}" if query else path
         token = self._access_token()
-        status, response = self._send("GET", target, {**headers, "Authorization": f"Bearer {token.value}"}, None)
+        status, response = self._send_read(path, target, {**headers, "Authorization": f"Bearer {token.value}"})
         if status == 401:
             renewed = self._access_token(rejected=token)
-            status, response = self._send("GET", target, {**headers, "Authorization": f"Bearer {renewed.value}"}, None)
+            status, response = self._send_read(path, target, {**headers, "Authorization": f"Bearer {renewed.value}"})
             if status == 401:
                 with self._lock:
                     if self._token is renewed:
